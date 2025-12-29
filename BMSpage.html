@@ -1,0 +1,1420 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>车辆监控系统</title>
+  <!-- 替换CDN版Tailwind为生产环境兼容版本 -->
+  <!-- 注意：生产环境建议使用构建后的Tailwind CSS，CDN版本仅用于开发 -->
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <script>
+    // 禁用Tailwind CDN的生产环境警告（仅用于开发环境）
+    if (typeof window !== 'undefined') {
+      const originalWarn = console.warn;
+      console.warn = function(...args) {
+        if (args[0] && typeof args[0] === 'string' && args[0].includes('cdn.tailwindcss.com should not be used in production')) {
+          return; // 忽略Tailwind CDN警告
+        }
+        originalWarn.apply(console, args);
+      };
+    }
+  </script>
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+
+  <!-- Tailwind 配置 (添加生产环境兼容配置) -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#0F172A', // 深蓝背景
+            secondary: '#1E293B', // 卡片背景
+            accent: '#06B6D4', // 霓虹蓝
+            accentLight: '#22D3EE', // 浅霓虹蓝
+            success: '#10B981', // 绿色
+            warning: '#F59E0B', // 黄色
+            danger: '#EF4444', // 红色
+            dark: '#020617', // 最深蓝
+          },
+          fontFamily: {
+            inter: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          boxShadow: {
+            'neon': '0 0 10px rgba(6, 182, 212, 0.5), 0 0 20px rgba(6, 182, 212, 0.3)',
+            'neon-sm': '0 0 5px rgba(6, 182, 212, 0.4)',
+            'glow': '0 0 15px rgba(6, 182, 212, 0.5)',
+            'glow-sm': '0 0 8px rgba(6, 182, 212, 0.3)',
+          }
+        },
+      },
+      // 生产环境配置
+      corePlugins: {
+        preflight: true,
+      }
+    }
+  </script>
+
+  <style type="text/tailwindcss">
+    @layer utilities {
+      .content-auto {
+        content-visibility: auto;
+      }
+      .text-shadow-neon {
+        text-shadow: 0 0 8px rgba(6, 182, 212, 0.7);
+      }
+      .bg-grid {
+        background-image: 
+          linear-gradient(rgba(6, 182, 212, 0.1) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(6, 182, 212, 0.1) 1px, transparent 1px);
+        background-size: 20px 20px;
+      }
+      .animate-pulse-slow {
+        animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+      }
+      .scrollbar-hide::-webkit-scrollbar {
+        display: none;
+      }
+      .scrollbar-hide {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+      }
+      .card-hover {
+        transition: all 0.3s ease;
+      }
+      .card-hover:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 10px 25px -5px rgba(6, 182, 212, 0.4), 0 8px 10px -6px rgba(6, 182, 212, 0.2);
+      }
+      .pulse-animation {
+        animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+      }
+      @keyframes pulse {
+        0%, 100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.7;
+        }
+      }
+      /* 新增：数据更新过渡动画 */
+      .data-transition {
+        transition: all 0.3s ease-out;
+      }
+    }
+  </style>
+  <!-- 内联基础样式，减少CDN依赖 -->
+  <style>
+    /* 基础重置，避免Tailwind CDN警告影响 */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    /* 修复Chart.js初始渲染问题 */
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* 禁用Tailwind CDN控制台警告 */
+    script[src="https://cdn.tailwindcss.com"] {
+      display: none !important;
+    }
+  </style>
+</head>
+
+<body class="bg-primary font-inter text-gray-200 min-h-screen bg-grid">
+  <!-- 顶部导航栏 (整合版) -->
+  <header class="bg-dark/80 backdrop-blur-md border-b border-accent/30 sticky top-0 z-50">
+    <div class="container mx-auto px-4 py-3 flex justify-between items-center">
+      <div class="flex items-center space-x-3">
+        <div class="w-10 h-10 rounded-lg bg-accent flex items-center justify-center shadow-neon pulse-animation">
+          <i class="fa fa-battery-full text-dark text-xl"></i>
+        </div>
+        <h1 class="text-xl md:text-2xl font-bold text-white text-shadow-neon">车辆监控系统</h1>
+      </div>
+
+      <div class="flex items-center space-x-6">
+        <div class="hidden md:flex items-center space-x-2">
+          <span id="connection-status" class="inline-block w-3 h-3 rounded-full bg-success animate-pulse-slow"></span>
+          <span class="text-sm text-gray-300">已连接</span>
+        </div>
+        <div class="hidden md:block text-sm text-gray-400">
+          <i class="fa fa-refresh mr-1" id="refresh-icon"></i>
+          <span id="last-update" class="data-transition">加载中...</span>
+        </div>
+        <button id="refresh-btn"
+          class="bg-secondary hover:bg-secondary/80 text-accent px-3 py-1 rounded-md transition-all flex items-center">
+          <i class="fa fa-refresh mr-1"></i>
+          <span class="md:inline-block hidden">刷新</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container mx-auto px-4 py-6">
+    <!-- 第一区域：核心状态概览 (整合原两个界面的核心卡片) -->
+    <section class="mb-8">
+      <h2 class="text-lg font-semibold text-white mb-4 flex items-center">
+        <i class="fa fa-dashboard text-accent mr-2"></i>核心状态概览
+      </h2>
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- 剩余电量 (保留原界面1) -->
+        <div
+          class="bg-secondary/80 backdrop-blur-sm rounded-xl p-4 border border-accent/20 shadow-lg hover:shadow-neon transition-all duration-300 transform hover:-translate-y-1 card-hover">
+          <div class="flex justify-between items-start mb-2">
+            <h3 class="text-gray-400 text-sm">剩余电量 (SOC)</h3>
+            <i class="fa fa-battery-three-quarters text-accent text-xl"></i>
+          </div>
+          <div class="flex items-end">
+            <span id="remaining-capacity" class="text-2xl md:text-3xl font-bold text-white data-transition">--</span>
+            <span class="text-gray-400 ml-1 mb-1">Ah</span>
+          </div>
+          <div class="mt-2 h-1.5 bg-dark rounded-full overflow-hidden">
+            <div id="capacity-progress"
+              class="h-full bg-gradient-to-r from-accent to-success rounded-full data-transition" style="width: 0%">
+            </div>
+          </div>
+          <div class="mt-2 text-sm text-gray-400">
+            <span id="soc-display" class="text-accent font-medium data-transition">--%</span> 剩余容量
+          </div>
+        </div>
+
+        <!-- 电压 (保留原界面1) -->
+        <div
+          class="bg-secondary/80 backdrop-blur-sm rounded-xl p-4 border border-accent/20 shadow-lg hover:shadow-neon transition-all duration-300 transform hover:-translate-y-1 card-hover">
+          <div class="flex justify-between items-start mb-2">
+            <h3 class="text-gray-400 text-sm">电池电压</h3>
+            <i class="fa fa-bolt text-warning text-xl"></i>
+          </div>
+          <div class="flex items-end">
+            <span id="voltage" class="text-2xl md:text-3xl font-bold text-white data-transition">--</span>
+            <span class="text-gray-400 ml-1 mb-1">V</span>
+          </div>
+          <div class="mt-2 flex items-center text-xs text-gray-400">
+            <i class="fa fa-check-circle text-success mr-1"></i>
+            <span id="voltage-status" class="data-transition">正常</span>
+          </div>
+        </div>
+
+        <!-- 电流 (保留原界面1，增强显示) -->
+        <div
+          class="bg-secondary/80 backdrop-blur-sm rounded-xl p-4 border border-accent/20 shadow-lg hover:shadow-neon transition-all duration-300 transform hover:-translate-y-1 card-hover">
+          <div class="flex justify-between items-start mb-2">
+            <h3 class="text-gray-400 text-sm">工作电流</h3>
+            <i class="fa fa-bolt text-accent-light text-xl"></i>
+          </div>
+          <div class="flex items-end">
+            <span id="current" class="text-2xl md:text-3xl font-bold text-white data-transition">--</span>
+            <span class="text-gray-400 ml-1 mb-1">A</span>
+          </div>
+          <div class="mt-2 flex items-center text-xs text-gray-400">
+            <i id="current-icon" class="fa fa-arrow-down mr-1 text-warning data-transition"></i>
+            <span id="current-status" class="data-transition">放电中</span>
+          </div>
+        </div>
+
+        <!-- 温度 (整合原界面2的温度卡片) -->
+        <div
+          class="bg-secondary/80 backdrop-blur-sm rounded-xl p-4 border border-accent/20 shadow-lg hover:shadow-neon transition-all duration-300 transform hover:-translate-y-1 card-hover">
+          <div class="flex justify-between items-start mb-2">
+            <h3 class="text-gray-400 text-sm">电池温度</h3>
+            <i class="fa fa-thermometer-half text-warning text-xl"></i>
+          </div>
+          <div class="flex items-end">
+            <span id="temperature" class="text-2xl md:text-3xl font-bold text-white data-transition">--</span>
+            <span class="text-gray-400 ml-1 mb-1">°C</span>
+          </div>
+          <div class="mt-2 flex items-center text-xs text-gray-400">
+            <span>范围: </span>
+            <span id="temp-range" class="ml-1 data-transition">--</span>
+            <span id="temp-status" class="ml-2 text-success data-transition">正常</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第二区域：详细数据面板 (分左右两列，整合原两个界面的详细数据) -->
+    <section class="mb-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- 左侧：电池核心状态 + 实时曲线 (原界面1) -->
+      <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg">
+        <div class="flex justify-between items-center mb-4">
+          <h2 class="text-lg font-semibold text-white flex items-center">
+            <i class="fa fa-tachometer text-accent mr-2"></i>
+            电池核心状态
+          </h2>
+          <span id="charge-state"
+            class="px-3 py-1 rounded-full text-xs font-medium bg-dark text-gray-300 data-transition">加载中</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="space-y-3">
+            <div>
+              <label class="block text-sm text-gray-400 mb-1">SOC (State of Charge)</label>
+              <div class="flex items-center">
+                <span id="soc" class="text-xl font-bold text-white data-transition">--</span>
+                <span class="text-gray-400 ml-1">%</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-sm text-gray-400 mb-1">BCC 校验状态</label>
+              <div class="flex items-center">
+                <span id="bcc-valid" class="px-2 py-1 rounded text-xs font-medium bg-dark data-transition">加载中</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-sm text-gray-400 mb-1">通信计数器</label>
+              <div class="flex items-center">
+                <span id="alive-counter" class="text-xl font-bold text-white data-transition">--</span>
+                <span class="text-gray-400 ml-1">次</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-sm text-gray-400 mb-1">数据更新时间</label>
+              <div class="flex items-center">
+                <span id="data-timestamp" class="text-gray-300 data-transition">--</span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <!-- 电压电流趋势图 -->
+            <label class="block text-sm text-gray-400 mb-2">电压/电流实时曲线</label>
+            <div class="bg-dark/60 rounded-lg p-2 h-48">
+              <canvas id="monitor-chart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右侧：电池基础信息 + 原始数据 (原界面2) -->
+      <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg">
+        <div class="flex justify-between items-center mb-6">
+          <h2 class="text-lg font-semibold text-white flex items-center">
+            <i class="fa fa-info-circle text-accent mr-2"></i>
+            电池基础信息 & 原始数据
+          </h2>
+          <span class="text-xs bg-accent/20 text-accent px-2 py-1 rounded-full">battery_bms_info</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+          <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+            <p class="text-sm text-gray-400 mb-1">在线计数器</p>
+            <p id="aliveCounterInfo" class="text-xl font-semibold text-white data-transition">--</p>
+          </div>
+
+          <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+            <p class="text-sm text-gray-400 mb-1">数据来源</p>
+            <p id="sourceInfo" class="text-xl font-semibold text-white data-transition">--</p>
+          </div>
+        </div>
+
+        <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50 mb-4">
+          <p class="text-sm text-gray-400 mb-2">原始CAN数据 (RAW Data)</p>
+          <div id="rawDataInfo"
+            class="bg-primary/80 p-3 rounded-md text-sm font-mono text-gray-300 overflow-x-auto scrollbar-hide data-transition">
+            <span class="text-accent">加载中...</span>
+          </div>
+        </div>
+
+        <!-- 原始数据复制区 (原界面1) -->
+        <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+          <div class="flex justify-between items-center mb-2">
+            <p class="text-sm text-gray-400">完整原始数据</p>
+            <button id="copy-raw" class="text-xs text-gray-400 hover:text-accent transition-colors">
+              <i class="fa fa-copy mr-1"></i> 复制
+            </button>
+          </div>
+          <div
+            class="bg-primary/80 p-3 rounded-md text-xs font-mono text-gray-300 max-h-24 overflow-y-auto scrollbar-hide">
+            <pre id="raw-data" class="data-transition">{
+  "loading": "获取数据中..."
+}</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第三区域：可视化分析 + 保护状态 (整合原界面2的温度图表和保护状态) -->
+    <section class="mb-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <!-- 左侧：温度监控图表 (原界面2) -->
+      <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg lg:col-span-1">
+        <div class="flex justify-between items-center mb-6">
+          <h2 class="text-lg font-semibold text-white flex items-center">
+            <i class="fa fa-thermometer-half text-accent mr-2"></i>
+            温度监控
+          </h2>
+        </div>
+
+        <div class="h-64">
+          <canvas id="temperatureChart"></canvas>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4 mt-6">
+          <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+            <p class="text-sm text-gray-400 mb-1">最高温度</p>
+            <p id="maxTemp" class="text-xl font-semibold text-warning data-transition">-- °C</p>
+          </div>
+
+          <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+            <p class="text-sm text-gray-400 mb-1">最低温度</p>
+            <p id="minTemp" class="text-xl font-semibold text-accent data-transition">-- °C</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右侧：保护状态 (原界面2，占2列) -->
+      <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg lg:col-span-2">
+        <div class="flex justify-between items-center mb-6">
+          <h2 class="text-lg font-semibold text-white flex items-center">
+            <i class="fa fa-shield text-accent mr-2"></i>
+            保护机制状态
+          </h2>
+          <span id="protectionSummary"
+            class="text-xs bg-success/20 text-success px-2 py-1 rounded-full data-transition">
+            <i class="fa fa-check"></i> 所有保护正常
+          </span>
+        </div>
+
+        <div id="protection-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <!-- 保护状态项将通过JS动态生成 -->
+          <div class="bg-dark/50 p-3 rounded-lg border border-gray-700/50 flex items-center gap-3">
+            <i class="fa fa-spinner fa-spin text-accent text-xl"></i>
+            <div>
+              <h4 class="font-medium text-white">加载中</h4>
+              <p class="text-xs text-gray-400">正在获取保护状态...</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第四区域：车轮信息反馈 (右后轮 + 左后轮) -->
+    <section class="mb-8">
+      <h2 class="text-lg font-semibold text-white mb-4 flex items-center">
+        <i class="fa fa-cog text-accent mr-2"></i>车轮信息反馈
+      </h2>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- 右后轮信息反馈 -->
+        <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg">
+          <div class="flex justify-between items-center mb-4">
+            <h3 class="text-lg font-semibold text-white flex items-center">
+              <i class="fa fa-circle text-accent mr-2"></i>
+              右后轮信息反馈
+            </h3>
+            <span class="text-xs bg-accent/20 text-accent px-2 py-1 rounded-full">right_rear_wheel_feedback</span>
+          </div>
+          <div class="grid grid-cols-2 gap-4">
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">速度</p>
+              <p id="rr-wheel-speed" class="text-xl font-semibold text-white data-transition">-- m/s</p>
+            </div>
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">脉冲数</p>
+              <p id="rr-wheel-pulse" class="text-xl font-semibold text-white data-transition">--</p>
+            </div>
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">通信计数器</p>
+              <p id="rr-wheel-counter" class="text-lg font-semibold text-white data-transition">--</p>
+            </div>
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">BCC校验</p>
+              <p id="rr-wheel-bcc" class="text-lg font-semibold data-transition">--</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 左后轮信息反馈 -->
+        <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg">
+          <div class="flex justify-between items-center mb-4">
+            <h3 class="text-lg font-semibold text-white flex items-center">
+              <i class="fa fa-circle text-accent mr-2"></i>
+              左后轮信息反馈
+            </h3>
+            <span class="text-xs bg-accent/20 text-accent px-2 py-1 rounded-full">left_rear_wheel_feedback</span>
+          </div>
+          <div class="grid grid-cols-2 gap-4">
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">速度</p>
+              <p id="lr-wheel-speed" class="text-xl font-semibold text-white data-transition">-- m/s</p>
+            </div>
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">脉冲数</p>
+              <p id="lr-wheel-pulse" class="text-xl font-semibold text-white data-transition">--</p>
+            </div>
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">通信计数器</p>
+              <p id="lr-wheel-counter" class="text-lg font-semibold text-white data-transition">--</p>
+            </div>
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">BCC校验</p>
+              <p id="lr-wheel-bcc" class="text-lg font-semibold data-transition">--</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第五区域：底盘控制 (控制指令 + 控制反馈) -->
+    <section class="mb-8">
+      <h2 class="text-lg font-semibold text-white mb-4 flex items-center">
+        <i class="fa fa-car text-accent mr-2"></i>底盘控制
+      </h2>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">      
+
+          <!-- 底盘IO状态反馈 -->
+          <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg">
+            <div class="flex justify-between items-center mb-4">
+              <h3 class="text-lg font-semibold text-white flex items-center">
+                <i class="fa fa-check-circle text-accent mr-2"></i>
+                IO状态反馈
+              </h3>
+              <span class="text-xs bg-accent/20 text-accent px-2 py-1 rounded-full">chassis_io_status_feedback</span>
+            </div>
+            <div class="grid grid-cols-2 gap-4">
+              <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+                <p class="text-sm text-gray-400 mb-1">IO使能状态</p>
+                <p id="io-fb-enable" class="text-xl font-semibold data-transition">--</p>
+              </div>
+              <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+                <p class="text-sm text-gray-400 mb-1">转向灯状态</p>
+                <p id="io-fb-turn" class="text-xl font-semibold text-white data-transition">--</p>
+              </div>
+              <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+                <p class="text-sm text-gray-400 mb-1">制动灯</p>
+                <p id="io-fb-brake" class="text-xl font-semibold data-transition">--</p>
+              </div>
+              <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+                <p class="text-sm text-gray-400 mb-1">示廓灯</p>
+                <p id="io-fb-contour" class="text-xl font-semibold data-transition">--</p>
+              </div>
+              <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+                <p class="text-sm text-gray-400 mb-1">前防撞条</p>
+                <p id="io-fb-front" class="text-xl font-semibold data-transition">--</p>
+              </div>
+              <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+                <p class="text-sm text-gray-400 mb-1">后防撞条</p>
+                <p id="io-fb-rear" class="text-xl font-semibold data-transition">--</p>
+              </div>
+            </div>
+          </div>
+
+        <!-- 底盘控制反馈 -->
+        <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg">
+          <div class="flex justify-between items-center mb-4">
+            <h3 class="text-lg font-semibold text-white flex items-center">
+              <i class="fa fa-tachometer text-accent mr-2"></i>
+              底盘控制反馈
+            </h3>
+            <span class="text-xs bg-accent/20 text-accent px-2 py-1 rounded-full">chassis_control_feedback</span>
+          </div>
+          <div class="grid grid-cols-2 gap-4">
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">当前档位</p>
+              <p id="ctrl-fb-gear" class="text-xl font-semibold text-white data-transition">--</p>
+            </div>
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">当前速度</p>
+              <p id="ctrl-fb-speed" class="text-xl font-semibold text-white data-transition">-- m/s</p>
+            </div>
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">转向角</p>
+              <p id="ctrl-fb-angle" class="text-xl font-semibold text-white data-transition">-- °</p>
+            </div>
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">运行模式</p>
+              <p id="ctrl-fb-mode" class="text-xl font-semibold text-white data-transition">--</p>
+            </div>
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">制动状态</p>
+              <p id="ctrl-fb-brake" class="text-xl font-semibold text-white data-transition">--</p>
+            </div>
+            <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50">
+              <p class="text-sm text-gray-400 mb-1">通信计数器</p>
+              <p id="ctrl-fb-counter" class="text-lg font-semibold text-white data-transition">--</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第六区域：底盘IO控制 (IO指令 + IO状态反馈) -->
+    <section class="mb-8">
+      <h2 class="text-lg font-semibold text-white mb-4 flex items-center">
+        <i class="fa fa-plug text-accent mr-2"></i>底盘IO控制
+      </h2>
+      
+    </section>
+
+    <!-- 第七区域：里程计 + 故障状态 -->
+    <section class="mb-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- 底盘里程计反馈 -->
+      <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg">
+        <div class="flex justify-between items-center mb-4">
+          <h3 class="text-lg font-semibold text-white flex items-center">
+            <i class="fa fa-road text-accent mr-2"></i>
+            底盘里程计反馈
+          </h3>
+          <span class="text-xs bg-accent/20 text-accent px-2 py-1 rounded-full">chassis_odometer_feedback</span>
+        </div>
+        <div class="bg-dark/50 p-6 rounded-lg border border-gray-700/50 text-center">
+          <p class="text-sm text-gray-400 mb-2">累计里程</p>
+          <p id="odometer-distance" class="text-4xl font-bold text-accent data-transition">--</p>
+          <p class="text-gray-400 mt-2">米</p>
+        </div>
+      </div>
+
+      <!-- 车辆故障状态反馈 -->
+      <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg">
+        <div class="flex justify-between items-center mb-4">
+          <h3 class="text-lg font-semibold text-white flex items-center">
+            <i class="fa fa-exclamation-triangle text-accent mr-2"></i>
+            车辆故障状态反馈
+          </h3>
+          <span id="fault-level-badge" class="text-xs bg-success/20 text-success px-2 py-1 rounded-full data-transition">无故障</span>
+        </div>
+        <div class="bg-dark/50 p-4 rounded-lg border border-gray-700/50 mb-4">
+          <p class="text-sm text-gray-400 mb-2">故障等级</p>
+          <p id="fault-level" class="text-2xl font-bold text-white data-transition">--</p>
+        </div>
+        <div id="fault-list" class="space-y-2 max-h-48 overflow-y-auto scrollbar-hide">
+          <div class="bg-dark/30 p-2 rounded text-sm text-gray-400">加载中...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第八区域：数据日志 (整合原两个界面的日志功能) -->
+    <section class="mb-8">
+      <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg">
+        <div class="flex justify-between items-center mb-4">
+          <h2 class="text-lg font-semibold text-white flex items-center">
+            <i class="fa fa-history text-accent mr-2"></i>
+            数据日志
+          </h2>
+          <div class="flex space-x-2">
+            <button id="clear-log" class="text-xs text-gray-400 hover:text-accent transition-colors">
+              <i class="fa fa-trash-o mr-1"></i> 清空日志
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-dark/60 rounded-lg p-3 max-h-60 overflow-y-auto scrollbar-hide text-sm">
+          <ul id="log-list" class="space-y-2">
+            <li class="text-gray-400 italic">等待数据更新...</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 页脚 (整合版) -->
+  <footer class="bg-dark/80 backdrop-blur-md border-t border-accent/30 mt-10 py-4">
+    <div class="container mx-auto px-4 text-center text-gray-500 text-sm">
+      <p>电池监控系统 v1.0.0 (局部刷新版) | 数据接口: <span class="text-accent">内置模拟数据</span></p>
+      <p class="mt-1">实时监控 · 安全可靠 · 智能预警 · 数据可视化 · 多协议支持</p>
+    </div>
+  </footer>
+
+  <!-- 通用弹窗/通知组件 (仅加载时显示，无全屏刷新) -->
+  <div id="loading-indicator"
+    class="fixed top-20 right-4 px-4 py-2 rounded-lg bg-dark/90 backdrop-blur-md border border-accent/30 shadow-neon transform translate-y-0 opacity-0 transition-all duration-300 z-50 flex items-center hidden">
+    <i class="fa fa-spinner fa-spin text-accent mr-2"></i>
+    <span>正在更新数据...</span>
+  </div>
+
+  <div id="notification"
+    class="fixed bottom-4 right-4 px-4 py-3 rounded-lg bg-dark/90 backdrop-blur-md border border-accent/30 shadow-neon transform translate-y-20 opacity-0 transition-all duration-300 z-50 flex items-center">
+    <i id="notification-icon" class="fa fa-info-circle text-accent mr-2"></i>
+    <span id="notification-text">操作成功</span>
+  </div>
+
+  <script>
+    // 全局变量整合
+    let monitorChart = null;       // 电压电流曲线
+    let temperatureChart = null;   // 温度曲线
+    let voltageData = [];
+    let currentData = [];
+    let timeLabels = [];
+    let maxDataPoints = 10;
+    let rawBatteryData = null;
+    let isUpdating = false; // 防止并发更新
+
+    // 保护状态映射 (原界面2)
+    const PROTECTION_FLAGS = [
+      { key: 'cell_over_voltage', name: '单体过压', icon: 'fa-bolt', danger: true },
+      { key: 'cell_under_voltage', name: '单体欠压', icon: 'fa-battery-empty', danger: true },
+      { key: 'charge_over_current', name: '充电过流', icon: 'fa-arrow-circle-up', danger: true },
+      { key: 'charge_over_temp', name: '充电过温', icon: 'fa-thermometer-full', danger: true },
+      { key: 'charge_under_temp', name: '充电欠温', icon: 'fa-thermometer-empty', danger: true },
+      { key: 'discharge_over_current', name: '放电过流', icon: 'fa-arrow-circle-down', danger: true },
+      { key: 'discharge_over_temp', name: '放电过温', icon: 'fa-thermometer-three-quarters', danger: true },
+      { key: 'discharge_under_temp', name: '放电欠温', icon: 'fa-thermometer-quarter', danger: true },
+      { key: 'group_over_voltage', name: '组串过压', icon: 'fa-cubes', danger: true },
+      { key: 'group_under_voltage', name: '组串欠压', icon: 'fa-cubes', danger: true },
+      { key: 'ic_fault', name: 'IC故障', icon: 'fa-microchip', danger: true },
+      { key: 'mos_locked', name: 'MOS锁定', icon: 'fa-lock', danger: true },
+      { key: 'short_circuit', name: '短路保护', icon: 'fa-exclamation-triangle', danger: true }
+    ];
+
+    // 生成模拟数据（解决CORS跨域问题）
+    function generateMockData() {
+      // 随机波动的模拟数据，更接近真实场景
+      const baseVoltage = 49.5 + (Math.random() - 0.5) * 0.5;
+      const baseCurrent = -1.6 + (Math.random() - 0.5) * 0.3;
+      const baseCapacity = 38.8 + (Math.random() - 0.5) * 0.2;
+      const baseSoc = 94 + (Math.random() - 0.5) * 1;
+      const baseTempMax = 15 + (Math.random() - 0.5) * 1;
+      const baseTempMin = 14 + (Math.random() - 0.5) * 1;
+
+      return {
+        battery_bms_info: {
+          data: {
+            data: {
+              alive_counter: Math.floor(10 + Math.random() * 10),
+              bcc_valid: true,
+              current: baseCurrent.toFixed(2) * 1,
+              remaining_capacity: baseCapacity.toFixed(2) * 1,
+              voltage: baseVoltage.toFixed(2) * 1
+            },
+            metadata: { raw_data: [91, 19, 93, 255, 39, 15, 224, 34].map(n => n + Math.floor(Math.random() * 5)) },
+            source: 'mock', // 模拟数据使用'mock'作为source标识
+            timestamp: new Date().toISOString()
+          }
+        },
+        battery_bms_status: {
+          data: {
+            data: {
+              alive_counter: Math.floor(10 + Math.random() * 10),
+              battery_max_temperature: baseTempMax.toFixed(1) * 1,
+              battery_min_temperature: baseTempMin.toFixed(1) * 1,
+              bcc_valid: true,
+              charge_state: "未充电",
+              soc: Math.floor(baseSoc),
+              protection_flags: {
+                cell_over_voltage: false,
+                cell_under_voltage: false,
+                charge_over_current: false,
+                charge_over_temp: false,
+                charge_under_temp: false,
+                discharge_over_current: false,
+                discharge_over_temp: false,
+                discharge_under_temp: false,
+                group_over_voltage: false,
+                group_under_voltage: false,
+                ic_fault: false,
+                mos_locked: false,
+                short_circuit: false
+              }
+            },
+            timestamp: new Date().toISOString()
+          }
+        }
+      };
+    }
+
+    // 初始化电压电流图表 (原界面1)
+    function initMonitorChart() {
+      const ctx = document.getElementById('monitor-chart').getContext('2d');
+
+      const voltageGradient = ctx.createLinearGradient(0, 0, 0, 150);
+      voltageGradient.addColorStop(0, 'rgba(6, 182, 212, 0.4)');
+      voltageGradient.addColorStop(1, 'rgba(6, 182, 212, 0)');
+
+      const currentGradient = ctx.createLinearGradient(0, 0, 0, 150);
+      currentGradient.addColorStop(0, 'rgba(245, 158, 11, 0.4)');
+      currentGradient.addColorStop(1, 'rgba(245, 158, 11, 0)');
+
+      monitorChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: timeLabels,
+          datasets: [
+            {
+              label: '电压 (V)',
+              data: voltageData,
+              borderColor: '#06B6D4',
+              backgroundColor: voltageGradient,
+              borderWidth: 2,
+              pointBackgroundColor: '#06B6D4',
+              pointRadius: 3,
+              tension: 0.4,
+              fill: true
+            },
+            {
+              label: '电流 (A)',
+              data: currentData,
+              borderColor: '#F59E0B',
+              backgroundColor: currentGradient,
+              borderWidth: 2,
+              pointBackgroundColor: '#F59E0B',
+              pointRadius: 3,
+              tension: 0.4,
+              fill: true
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: { color: '#94A3B8', font: { size: 10 } }
+            },
+            tooltip: {
+              mode: 'index',
+              intersect: false,
+              backgroundColor: 'rgba(15, 23, 42, 0.9)',
+              borderColor: 'rgba(6, 182, 212, 0.3)',
+              borderWidth: 1,
+              titleColor: '#E2E8F0',
+              bodyColor: '#94A3B8',
+              padding: 10,
+              cornerRadius: 6
+            }
+          },
+          scales: {
+            x: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#94A3B8', font: { size: 9 } } },
+            y: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#94A3B8', font: { size: 9 } } }
+          },
+          animation: {
+            duration: 300, // 图表更新动画时长
+            easing: 'easeOutQuart'
+          }
+        }
+      });
+    }
+
+    // 初始化温度图表 (原界面2)
+    function initTemperatureChart() {
+      const ctx = document.getElementById('temperatureChart').getContext('2d');
+
+      const gradient = ctx.createLinearGradient(0, 0, 0, 250);
+      gradient.addColorStop(0, 'rgba(6, 182, 212, 0.3)');
+      gradient.addColorStop(1, 'rgba(6, 182, 212, 0)');
+
+      temperatureChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: ['当前'],
+          datasets: [
+            {
+              label: '最高温度',
+              data: [null],
+              borderColor: '#F59E0B',
+              backgroundColor: 'rgba(245, 158, 11, 0.1)',
+              borderWidth: 2,
+              tension: 0.4,
+              pointRadius: 4,
+              pointBackgroundColor: '#F59E0B'
+            },
+            {
+              label: '最低温度',
+              data: [null],
+              borderColor: '#06B6D4',
+              backgroundColor: gradient,
+              borderWidth: 2,
+              tension: 0.4,
+              pointRadius: 4,
+              pointBackgroundColor: '#06B6D4'
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top', labels: { color: '#94A3B8', font: { size: 11 } } },
+            tooltip: {
+              mode: 'index',
+              intersect: false,
+              backgroundColor: 'rgba(15, 23, 42, 0.9)',
+              borderColor: 'rgba(6, 182, 212, 0.5)',
+              borderWidth: 1,
+              padding: 10,
+              titleColor: '#E2E8F0',
+              bodyColor: '#94A3B8'
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: false,
+              grid: { color: 'rgba(255, 255, 255, 0.05)', drawBorder: false },
+              ticks: { color: '#94A3B8', font: { size: 10 }, callback: v => v + '°C' }
+            },
+            x: { grid: { display: false }, ticks: { color: '#94A3B8', font: { size: 10 } } }
+          },
+          animation: {
+            duration: 300,
+            easing: 'easeOutQuart'
+          }
+        }
+      });
+    }
+
+    // 局部更新电压电流图表 (仅追加数据，不重绘整个图表)
+    function updateMonitorChart(voltage, current) {
+      if (!monitorChart) return;
+
+      const now = new Date();
+      const timeStr = `${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+
+      // 仅更新数据数组，不重建图表
+      voltageData.push(voltage);
+      currentData.push(Math.abs(current));
+      timeLabels.push(timeStr);
+
+      if (voltageData.length > maxDataPoints) {
+        voltageData.shift();
+        currentData.shift();
+        timeLabels.shift();
+      }
+
+      // 更新图表数据（局部更新，非重绘）
+      monitorChart.data.labels = timeLabels;
+      monitorChart.data.datasets[0].data = voltageData;
+      monitorChart.data.datasets[1].data = currentData;
+
+      // 仅更新图表，使用轻量级动画
+      monitorChart.update('none'); // 'none' 表示无动画，或使用 'quiet' 轻量动画
+    }
+
+    // 局部更新温度图表
+    function updateTemperatureChart(maxTemp, minTemp) {
+      if (!temperatureChart) return;
+
+      // 仅更新数据，不重建图表
+      temperatureChart.data.datasets[0].data = [maxTemp];
+      temperatureChart.data.datasets[1].data = [minTemp];
+
+      // 轻量级更新
+      temperatureChart.update('none');
+    }
+
+    // 显示轻量级加载提示 (替代全屏加载弹窗)
+    function showLoadingIndicator() {
+      const indicator = document.getElementById('loading-indicator');
+      indicator.classList.remove('hidden', 'opacity-0', 'translate-y-0');
+      indicator.classList.add('opacity-100', 'translate-y-0');
+    }
+
+    // 隐藏加载提示
+    function hideLoadingIndicator() {
+      const indicator = document.getElementById('loading-indicator');
+      indicator.classList.remove('opacity-100');
+      indicator.classList.add('opacity-0');
+      setTimeout(() => {
+        indicator.classList.add('hidden');
+      }, 300);
+    }
+
+    // 显示通知 (原界面1)
+    function showNotification(message, type = 'info') {
+      const notification = document.getElementById('notification');
+      const notificationText = document.getElementById('notification-text');
+      const notificationIcon = document.getElementById('notification-icon');
+
+      notificationText.textContent = message;
+
+      switch (type) {
+        case 'success':
+          notificationIcon.className = 'fa fa-check-circle text-success mr-2';
+          break;
+        case 'error':
+          notificationIcon.className = 'fa fa-exclamation-circle text-danger mr-2';
+          break;
+        case 'warning':
+          notificationIcon.className = 'fa fa-exclamation-triangle text-warning mr-2';
+          break;
+        default:
+          notificationIcon.className = 'fa fa-info-circle text-accent mr-2';
+      }
+
+      notification.classList.remove('translate-y-20', 'opacity-0');
+      notification.classList.add('translate-y-0', 'opacity-100');
+
+      setTimeout(() => {
+        notification.classList.remove('translate-y-0', 'opacity-100');
+        notification.classList.add('translate-y-20', 'opacity-0');
+      }, 3000);
+    }
+
+    // 格式化时间戳
+    function formatTimestamp(timestamp) {
+      if (!timestamp) return '--';
+      const date = new Date(timestamp);
+      return `${date.getMonth() + 1}/${date.getDate()} ${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}:${date.getSeconds().toString().padStart(2, '0')}`;
+    }
+
+    // 添加日志 (整合版)
+    function addLog(message, type = 'info') {
+      const logList = document.getElementById('log-list');
+      const now = new Date();
+      const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+
+      // 兼容原界面1的日志格式 + 原界面2的类型标识
+      const logItem = document.createElement('li');
+      logItem.className = `flex ${type === 'error' ? 'text-danger' : type === 'success' ? 'text-success' : ''}`;
+      logItem.innerHTML = `<span class="text-accent/70 mr-2">[${timeStr}]</span> <span class="text-gray-300">${message}</span>`;
+
+      logList.prepend(logItem);
+
+      if (logList.children.length > 20) {
+        logList.removeChild(logList.lastChild);
+      }
+    }
+
+    // 局部更新保护状态 (仅更新内容，不重建DOM)
+    function updateProtectionStatus(flags) {
+      const container = document.getElementById('protection-container');
+      container.innerHTML = ''; // 清空容器（轻量级操作）
+
+      let hasFault = false;
+
+      PROTECTION_FLAGS.forEach(flag => {
+        const isActive = flags[flag.key];
+        hasFault = hasFault || isActive;
+
+        const item = document.createElement('div');
+        item.className = `bg-dark/50 p-3 rounded-lg border ${isActive ? 'border-danger/50 bg-danger/5' : 'border-gray-700/50'} flex items-center gap-3 transition-all duration-300 hover:shadow-lg data-transition`;
+
+        item.innerHTML = `
+          <i class="fa ${flag.icon} text-xl ${isActive ? 'text-danger' : 'text-success'}"></i>
+          <div>
+            <h4 class="font-medium text-white">${flag.name}</h4>
+            <p class="text-xs ${isActive ? 'text-danger' : 'text-gray-400'}">${isActive ? '⚠️ 异常触发' : '✅ 正常'}</p>
+          </div>
+        `;
+
+        container.appendChild(item);
+      });
+
+      // 局部更新汇总状态
+      const summaryEl = document.getElementById('protectionSummary');
+      if (hasFault) {
+        summaryEl.className = 'text-xs bg-danger/20 text-danger px-2 py-1 rounded-full data-transition';
+        summaryEl.innerHTML = '<i class="fa fa-exclamation-triangle"></i> 存在保护触发';
+      } else {
+        summaryEl.className = 'text-xs bg-success/20 text-success px-2 py-1 rounded-full data-transition';
+        summaryEl.innerHTML = '<i class="fa fa-check"></i> 所有保护正常';
+      }
+    }
+
+    // 核心局部更新逻辑 (仅更新数据内容，不重绘DOM结构)
+    function updateUIData(data, isMockData = false) {
+      // 检查数据是否存在，如果为null则使用模拟数据
+      if (!data) {
+        console.warn('API返回的数据为空，使用模拟数据');
+        const mockData = generateMockData();
+        updateUIData(mockData, true); // 标记为模拟数据
+        return;
+      }
+
+      // 如果BMS数据不存在，使用模拟数据，但继续处理其他协议数据
+      if (!data.battery_bms_info || !data.battery_bms_info.data || !data.battery_bms_status || !data.battery_bms_status.data) {
+        console.warn('BMS数据不完整，使用模拟数据');
+        const mockData = generateMockData();
+        // 合并模拟BMS数据和其他协议数据
+        data.battery_bms_info = mockData.battery_bms_info;
+        data.battery_bms_status = mockData.battery_bms_status;
+      }
+
+      const bmsInfo = data.battery_bms_info.data.data;
+      const bmsStatus = data.battery_bms_status.data.data;
+      const infoMeta = data.battery_bms_info.data;
+      
+      // 判断数据来源：
+      // 1. 如果isMockData为true，强制标记为模拟数据
+      // 2. 如果source是'can_protocol'或'CAN'，且不是模拟数据，则为真实数据
+      // 3. 如果source是'mock'或'simulator'，则为模拟数据
+      const isRealData = !isMockData && 
+                        (infoMeta.source === 'can_protocol' || infoMeta.source === 'CAN') &&
+                        infoMeta.source !== 'mock' && 
+                        infoMeta.source !== 'simulator';
+
+      // 保存原始数据
+      rawBatteryData = { bmsInfo, bmsStatus };
+
+      // 1. 局部更新核心概览区数据 (仅更新文本/样式，不重建卡片)
+      document.getElementById('remaining-capacity').textContent = bmsInfo.remaining_capacity.toFixed(2);
+      document.getElementById('voltage').textContent = bmsInfo.voltage.toFixed(2);
+      document.getElementById('current').textContent = bmsInfo.current.toFixed(2);
+      document.getElementById('temperature').textContent = ((bmsStatus.battery_max_temperature + bmsStatus.battery_min_temperature) / 2).toFixed(1);
+      document.getElementById('temp-range').textContent = `${bmsStatus.battery_min_temperature.toFixed(1)} - ${bmsStatus.battery_max_temperature.toFixed(1)} °C`;
+      document.getElementById('soc-display').textContent = `${bmsStatus.soc}%`;
+
+      // 2. 局部更新核心状态区数据
+      document.getElementById('soc').textContent = `${bmsStatus.soc}%`;
+      document.getElementById('bcc-valid').textContent = bmsStatus.bcc_valid ? '有效' : '无效';
+      document.getElementById('bcc-valid').className = `px-2 py-1 rounded text-xs font-medium ${bmsStatus.bcc_valid ? 'bg-success/20 text-success' : 'bg-danger/20 text-danger'} data-transition`;
+      document.getElementById('alive-counter').textContent = bmsStatus.alive_counter;
+      document.getElementById('data-timestamp').textContent = formatTimestamp(data.battery_bms_status.data.timestamp);
+      document.getElementById('last-update').textContent = `最后更新: ${formatTimestamp(new Date().toISOString())}`;
+
+      // 3. 局部更新充电/电流状态 (仅更新文本和样式)
+      const chargeState = document.getElementById('charge-state');
+      let chargeStateText = bmsStatus.charge_state || '未知状态';
+
+      if (bmsInfo.current > 0.1) {
+        chargeStateText = '充电中';
+        chargeState.className = 'px-3 py-1 rounded-full text-xs font-medium bg-success/20 text-success data-transition';
+      } else if (bmsInfo.current < -0.1) {
+        chargeStateText = '放电中';
+        chargeState.className = 'px-3 py-1 rounded-full text-xs font-medium bg-warning/20 text-warning data-transition';
+      } else {
+        chargeStateText = '静置中';
+        chargeState.className = 'px-3 py-1 rounded-full text-xs font-medium bg-accent/20 text-accent data-transition';
+      }
+      chargeState.textContent = chargeStateText;
+
+      const currentIcon = document.getElementById('current-icon');
+      const currentStatus = document.getElementById('current-status');
+      if (bmsInfo.current > 0.1) {
+        currentIcon.className = 'fa fa-arrow-up mr-1 text-success data-transition';
+        currentStatus.textContent = '充电中';
+      } else if (bmsInfo.current < -0.1) {
+        currentIcon.className = 'fa fa-arrow-down mr-1 text-warning data-transition';
+        currentStatus.textContent = '放电中';
+      } else {
+        currentIcon.className = 'fa fa-minus mr-1 text-accent data-transition';
+        currentStatus.textContent = '无电流';
+      }
+
+      // 4. 局部更新电压状态
+      const voltageStatus = document.getElementById('voltage-status');
+      if (bmsInfo.voltage < 48) {
+        voltageStatus.textContent = '电压偏低';
+        voltageStatus.className = 'ml-1 text-warning data-transition';
+      } else if (bmsInfo.voltage > 52) {
+        voltageStatus.textContent = '电压偏高';
+        voltageStatus.className = 'ml-1 text-danger data-transition';
+      } else {
+        voltageStatus.textContent = '正常';
+        voltageStatus.className = 'ml-1 text-success data-transition';
+      }
+
+      // 5. 局部更新电量进度条 (仅更新宽度)
+      const capacityProgress = document.getElementById('capacity-progress');
+      const progressPercent = Math.min(100, Math.max(0, (bmsInfo.remaining_capacity / 40) * 100));
+      capacityProgress.style.width = `${progressPercent}%`;
+
+      // 6. 局部更新温度区数据
+      document.getElementById('maxTemp').textContent = `${bmsStatus.battery_max_temperature.toFixed(1)} °C`;
+      document.getElementById('minTemp').textContent = `${bmsStatus.battery_min_temperature.toFixed(1)} °C`;
+      updateTemperatureChart(bmsStatus.battery_max_temperature, bmsStatus.battery_min_temperature);
+
+      // 7. 局部更新温度状态提示
+      const tempStatus = document.getElementById('temp-status');
+      const avgTemp = (bmsStatus.battery_max_temperature + bmsStatus.battery_min_temperature) / 2;
+      if (avgTemp > 45) {
+        tempStatus.textContent = '高温预警';
+        tempStatus.className = 'ml-2 text-danger data-transition';
+      } else if (avgTemp < 0) {
+        tempStatus.textContent = '低温预警';
+        tempStatus.className = 'ml-2 text-warning data-transition';
+      } else {
+        tempStatus.textContent = '正常';
+        tempStatus.className = 'ml-2 text-success data-transition';
+      }
+
+      // 8. 局部更新电池基础信息
+      document.getElementById('aliveCounterInfo').textContent = bmsInfo.alive_counter;
+      document.getElementById('sourceInfo').textContent = infoMeta.source || 'can_protocol';
+      document.getElementById('rawDataInfo').textContent = infoMeta.raw_data ? infoMeta.raw_data.join(', ') : '无数据';
+
+      // 9. 局部更新保护状态
+      updateProtectionStatus(bmsStatus.protection_flags);
+
+      // 10. 局部更新原始数据 (仅更新文本内容)
+      document.getElementById('raw-data').textContent = JSON.stringify(rawBatteryData, null, 2);
+
+      // 11. 局部更新图表数据
+      updateMonitorChart(bmsInfo.voltage, bmsInfo.current);
+
+      // 12. 更新其他协议数据
+      updateOtherProtocolsData(data);
+
+      // 13. 添加日志（根据数据来源显示不同的标识）
+      const dataSource = isRealData ? '实时数据' : '模拟数据';
+      addLog(`数据更新成功 - SOC: ${bmsStatus.soc}%, 电压: ${bmsInfo.voltage.toFixed(2)}V, 电流: ${bmsInfo.current.toFixed(2)}A, 温度: ${avgTemp.toFixed(1)}°C (${dataSource})`, 'success');
+    }
+
+    // 更新其他协议数据
+    function updateOtherProtocolsData(data) {
+      // 1. 右后轮信息反馈
+      if (data.right_rear_wheel_feedback && data.right_rear_wheel_feedback.data) {
+        const rrData = data.right_rear_wheel_feedback.data.data;
+        const el = id => document.getElementById(id);
+        if (el('rr-wheel-speed')) el('rr-wheel-speed').textContent = (rrData.speed || 0).toFixed(3) + ' m/s';
+        if (el('rr-wheel-pulse')) el('rr-wheel-pulse').textContent = rrData.pulse_count || '--';
+        if (el('rr-wheel-counter')) el('rr-wheel-counter').textContent = rrData.alive_counter || '--';
+        if (el('rr-wheel-bcc')) {
+          el('rr-wheel-bcc').textContent = rrData.bcc_valid ? '有效' : '无效';
+          el('rr-wheel-bcc').className = `text-lg font-semibold ${rrData.bcc_valid ? 'text-success' : 'text-danger'} data-transition`;
+        }
+      }
+
+      // 2. 左后轮信息反馈
+      if (data.left_rear_wheel_feedback && data.left_rear_wheel_feedback.data) {
+        const lrData = data.left_rear_wheel_feedback.data.data;
+        const el = id => document.getElementById(id);
+        if (el('lr-wheel-speed')) el('lr-wheel-speed').textContent = (lrData.speed || 0).toFixed(3) + ' m/s';
+        if (el('lr-wheel-pulse')) el('lr-wheel-pulse').textContent = lrData.pulse_count || '--';
+        if (el('lr-wheel-counter')) el('lr-wheel-counter').textContent = lrData.alive_counter || '--';
+        if (el('lr-wheel-bcc')) {
+          el('lr-wheel-bcc').textContent = lrData.bcc_valid ? '有效' : '无效';
+          el('lr-wheel-bcc').className = `text-lg font-semibold ${lrData.bcc_valid ? 'text-success' : 'text-danger'} data-transition`;
+        }
+      }
+
+      // 3. 底盘控制指令
+      if (data.chassis_control_command && data.chassis_control_command.data) {
+        const cmdData = data.chassis_control_command.data.data;
+        const el = id => document.getElementById(id);
+        if (el('ctrl-cmd-gear')) el('ctrl-cmd-gear').textContent = cmdData.target_gear || '--';
+        if (el('ctrl-cmd-speed')) el('ctrl-cmd-speed').textContent = (cmdData.target_speed || 0).toFixed(3) + ' m/s';
+        if (el('ctrl-cmd-angle')) el('ctrl-cmd-angle').textContent = (cmdData.target_steering_angle || 0).toFixed(2) + ' °';
+        if (el('ctrl-cmd-brake')) el('ctrl-cmd-brake').textContent = cmdData.target_brake || '--';
+      }
+
+      // 4. 底盘控制反馈
+      if (data.chassis_control_feedback && data.chassis_control_feedback.data) {
+        const fbData = data.chassis_control_feedback.data.data;
+        const el = id => document.getElementById(id);
+        if (el('ctrl-fb-gear')) el('ctrl-fb-gear').textContent = fbData.gear || '--';
+        if (el('ctrl-fb-speed')) el('ctrl-fb-speed').textContent = (fbData.speed || 0).toFixed(3) + ' m/s';
+        if (el('ctrl-fb-angle')) el('ctrl-fb-angle').textContent = (fbData.steering_angle || 0).toFixed(2) + ' °';
+        if (el('ctrl-fb-mode')) el('ctrl-fb-mode').textContent = fbData.run_mode || '--';
+        if (el('ctrl-fb-brake')) el('ctrl-fb-brake').textContent = fbData.brake_status || '--';
+        if (el('ctrl-fb-counter')) el('ctrl-fb-counter').textContent = fbData.alive_counter || '--';
+      }
+
+      // 5. 底盘IO控制指令
+      if (data.chassis_io_command && data.chassis_io_command.data) {
+        const ioCmdData = data.chassis_io_command.data.data;
+        const el = id => document.getElementById(id);
+        if (el('io-cmd-enable')) {
+          el('io-cmd-enable').textContent = ioCmdData.io_enable ? '开启' : '关闭';
+          el('io-cmd-enable').className = `text-xl font-semibold ${ioCmdData.io_enable ? 'text-success' : 'text-gray-400'} data-transition`;
+        }
+        if (el('io-cmd-turn')) el('io-cmd-turn').textContent = ioCmdData.turn_signal || '--';
+        if (el('io-cmd-contour')) {
+          el('io-cmd-contour').textContent = ioCmdData.contour_light ? '开启' : '关闭';
+          el('io-cmd-contour').className = `text-xl font-semibold ${ioCmdData.contour_light ? 'text-success' : 'text-gray-400'} data-transition`;
+        }
+        if (el('io-cmd-power')) {
+          el('io-cmd-power').textContent = ioCmdData.charge_force_power ? '是' : '否';
+          el('io-cmd-power').className = `text-xl font-semibold ${ioCmdData.charge_force_power ? 'text-warning' : 'text-gray-400'} data-transition`;
+        }
+      }
+
+      // 6. 底盘IO状态反馈
+      if (data.chassis_io_status_feedback && data.chassis_io_status_feedback.data) {
+        const ioFbData = data.chassis_io_status_feedback.data.data;
+        const el = id => document.getElementById(id);
+        if (el('io-fb-enable')) {
+          el('io-fb-enable').textContent = ioFbData.io_enable_status ? '开启' : '关闭';
+          el('io-fb-enable').className = `text-xl font-semibold ${ioFbData.io_enable_status ? 'text-success' : 'text-gray-400'} data-transition`;
+        }
+        if (el('io-fb-turn')) el('io-fb-turn').textContent = ioFbData.turn_signal || '--';
+        if (el('io-fb-brake')) {
+          el('io-fb-brake').textContent = ioFbData.brake_light ? '开启' : '关闭';
+          el('io-fb-brake').className = `text-xl font-semibold ${ioFbData.brake_light ? 'text-warning' : 'text-gray-400'} data-transition`;
+        }
+        if (el('io-fb-contour')) {
+          el('io-fb-contour').textContent = ioFbData.contour_light ? '开启' : '关闭';
+          el('io-fb-contour').className = `text-xl font-semibold ${ioFbData.contour_light ? 'text-success' : 'text-gray-400'} data-transition`;
+        }
+        if (el('io-fb-front')) {
+          el('io-fb-front').textContent = ioFbData.front_bumper ? '触发' : '正常';
+          el('io-fb-front').className = `text-xl font-semibold ${ioFbData.front_bumper ? 'text-warning' : 'text-success'} data-transition`;
+        }
+        if (el('io-fb-rear')) {
+          el('io-fb-rear').textContent = ioFbData.rear_bumper ? '触发' : '正常';
+          el('io-fb-rear').className = `text-xl font-semibold ${ioFbData.rear_bumper ? 'text-warning' : 'text-success'} data-transition`;
+        }
+      }
+
+      // 7. 底盘里程计反馈
+      if (data.chassis_odometer_feedback && data.chassis_odometer_feedback.data) {
+        const odoData = data.chassis_odometer_feedback.data.data;
+        const el = id => document.getElementById(id);
+        if (el('odometer-distance')) {
+          const distance = (odoData.total_distance || 0).toFixed(3);
+          el('odometer-distance').textContent = distance;
+        }
+      }
+
+      // 8. 车辆故障状态反馈
+      if (data.vehicle_fault_status_feedback && data.vehicle_fault_status_feedback.data) {
+        const faultData = data.vehicle_fault_status_feedback.data.data;
+        const el = id => document.getElementById(id);
+        
+        // 更新故障等级
+        if (el('fault-level')) el('fault-level').textContent = faultData.fault_level || '--';
+        if (el('fault-level-badge')) {
+          const level = faultData.fault_level_raw || 0;
+          if (level === 0) {
+            el('fault-level-badge').textContent = '无故障';
+            el('fault-level-badge').className = 'text-xs bg-success/20 text-success px-2 py-1 rounded-full data-transition';
+          } else if (level === 1) {
+            el('fault-level-badge').textContent = '1级故障';
+            el('fault-level-badge').className = 'text-xs bg-warning/20 text-warning px-2 py-1 rounded-full data-transition';
+          } else if (level >= 2) {
+            el('fault-level-badge').textContent = `${level}级故障`;
+            el('fault-level-badge').className = 'text-xs bg-danger/20 text-danger px-2 py-1 rounded-full data-transition';
+          }
+        }
+
+        // 更新故障列表
+        const faultList = el('fault-list');
+        if (faultList) {
+          faultList.innerHTML = '';
+          const faults = [
+            { key: 'auto_control_can_error', name: 'Auto控制CAN通信错误' },
+            { key: 'auto_io_can_error', name: 'Auto IO控制CAN通信错误' },
+            { key: 'eps_offline', name: 'EPS掉线故障' },
+            { key: 'eps_fault', name: 'EPS故障' },
+            { key: 'eps_mosfet_over_temp', name: 'EPS MOSFET过温' },
+            { key: 'eps_alarm', name: 'EPS报警故障' },
+            { key: 'ehb_offline', name: 'EHB掉线故障' },
+            { key: 'ehb_mode_fault', name: 'EHB运行模式故障' },
+            { key: 'bms_can_offline', name: 'BMS CAN通信掉线故障' },
+            { key: 'emergency_stop', name: '急停故障' },
+            { key: 'remote_control_offline', name: '遥控器接收机掉线故障' }
+          ];
+
+          let hasFault = false;
+          faults.forEach(fault => {
+            if (faultData[fault.key]) {
+              hasFault = true;
+              const item = document.createElement('div');
+              item.className = 'bg-danger/10 border border-danger/30 p-2 rounded text-sm text-danger flex items-center';
+              item.innerHTML = `<i class="fa fa-exclamation-circle mr-2"></i>${fault.name}`;
+              faultList.appendChild(item);
+            }
+          });
+
+          if (!hasFault) {
+            const item = document.createElement('div');
+            item.className = 'bg-success/10 border border-success/30 p-2 rounded text-sm text-success flex items-center';
+            item.innerHTML = '<i class="fa fa-check-circle mr-2"></i>无故障';
+            faultList.appendChild(item);
+          }
+        }
+      }
+    }
+
+    // 数据请求逻辑 (使用模拟数据，解决CORS跨域问题)
+    async function fetchBatteryData() {
+      // 防止并发请求
+      if (isUpdating) return;
+      isUpdating = true;
+
+      // 显示轻量级加载提示
+      showLoadingIndicator();
+      // 仅旋转刷新图标，不做其他视觉变化
+      document.getElementById('refresh-icon').classList.add('animate-spin');
+
+      try {
+        // 模拟网络请求延迟 (500ms)
+        // await new Promise(resolve => setTimeout(resolve, 500));
+
+        // // 生成模拟数据（替代真实接口请求）
+        // const mockData = generateMockData();
+        // updateUIData(mockData);
+        // showNotification('模拟数据更新成功', 'success');
+        const response = await fetch('/rk3588/api/all', {
+          method: 'GET',
+          headers: { 'Content-Type': 'application/json' },
+          mode: 'cors',
+          // 如需携带凭证：credentials: 'include'
+        });
+
+        if (!response.ok) throw new Error(`HTTP错误! 状态码: ${response.status}`);
+        const data = await response.json();
+
+        if (data.success) {
+          // 检查返回的数据是否有效（至少有一些数据）
+          if (!data.data) {
+            console.warn('API返回数据为空，使用模拟数据');
+            const mockData = generateMockData();
+            updateUIData(mockData, true); // 标记为模拟数据
+            showNotification('数据暂不可用，使用模拟数据', 'warning');
+          } else {
+            updateUIData(data.data, false); // 标记为真实数据
+            showNotification('数据更新成功', 'success');
+          }
+        } else {
+          throw new Error(data.message || '获取数据失败');
+        }
+
+      } catch (error) {
+        console.error('获取电池数据失败:', error);
+        showNotification(`数据获取失败: ${error.message}`, 'error');
+        addLog(`数据加载失败: ${error.message}`, 'error');
+
+        // 兜底模拟数据（无论是否已有数据，都使用模拟数据）
+        const mockData = generateMockData();
+        updateUIData(mockData, true); // 标记为模拟数据
+        addLog('使用兜底模拟数据展示', 'warning');
+      } finally {
+        // 隐藏加载提示
+        hideLoadingIndicator();
+        // 停止刷新图标旋转
+        document.getElementById('refresh-icon').classList.remove('animate-spin');
+        isUpdating = false;
+      }
+    }
+
+    // 事件绑定 & 初始化
+    document.addEventListener('DOMContentLoaded', () => {
+      // 初始化图表 (仅首次加载时执行)
+      initMonitorChart();
+      initTemperatureChart();
+
+      // 绑定按钮事件
+      document.getElementById('refresh-btn').addEventListener('click', fetchBatteryData);
+      document.getElementById('clear-log').addEventListener('click', () => {
+        const logList = document.getElementById('log-list');
+        logList.innerHTML = '<li class="text-gray-400 italic">日志已清空</li>';
+        addLog('日志已清空', 'info');
+      });
+
+      // 复制原始数据
+      document.getElementById('copy-raw').addEventListener('click', () => {
+        const rawData = document.getElementById('raw-data').textContent;
+        navigator.clipboard.writeText(rawData).then(() => {
+          showNotification('原始数据已复制', 'success');
+        }).catch(err => {
+          showNotification('复制失败', 'error');
+          console.error('复制失败:', err);
+        });
+      });
+
+      // 初始加载数据 (局部更新)
+      fetchBatteryData();
+
+      // 自动刷新 (30秒) - 局部更新
+      setInterval(() => {
+        if (!isUpdating) {
+          fetchBatteryData();
+        }
+      }, 30000);
+      addLog('已启用自动刷新 (30秒间隔) - 局部更新模式', 'info');
+    });
+  </script>
+</body>
+
+</html>

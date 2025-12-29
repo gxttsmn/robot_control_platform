@@ -1,0 +1,2280 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <title>RealSense Debug Preview</title>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: radial-gradient(circle at 20% 80%, #1a1f3d 0%, #0d1117 50%, #000 100%);
+      color: #e8f0fe;
+      height: 100vh;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* 粒子背景效果 */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        radial-gradient(2px 2px at 20px 30px, #39ff14, transparent),
+        radial-gradient(2px 2px at 40px 70px, rgba(0, 255, 255, 0.8), transparent),
+        radial-gradient(1px 1px at 90px 40px, #ff00ff, transparent),
+        radial-gradient(1px 1px at 130px 80px, #00f0ff, transparent);
+      background-repeat: repeat;
+      background-size: 200px 100px;
+      animation: float 20s infinite linear;
+      opacity: 0.1;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    @keyframes float {
+      0% {
+        transform: translateY(0px) rotate(0deg);
+      }
+
+      100% {
+        transform: translateY(-20px) rotate(360deg);
+      }
+    }
+
+    .container {
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 1fr 380px;
+      grid-template-rows: 80px 1fr 40px;
+      gap: 0;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* 顶部状态栏 */
+    .header {
+      grid-column: 1 / -1;
+      background: linear-gradient(135deg, rgba(13, 17, 23, 0.95), rgba(26, 31, 61, 0.95));
+      border-bottom: 1px solid rgba(57, 255, 20, 0.3);
+      backdrop-filter: blur(20px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 28px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+    }
+
+    .header-left h1 {
+      font-size: 22px;
+      font-weight: 700;
+      background: linear-gradient(135deg, #39ff14, #00f0ff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: 1px;
+      margin: 0;
+    }
+
+    .header-left .mode {
+      font-size: 13px;
+      color: #8ab4f8;
+      margin-top: 4px;
+      font-weight: 500;
+    }
+
+    .status-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      background: linear-gradient(135deg, rgba(57, 255, 20, 0.15), rgba(0, 240, 255, 0.1));
+      border: 1px solid rgba(57, 255, 20, 0.4);
+      border-radius: 25px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #39ff14;
+      box-shadow: 0 0 20px rgba(57, 255, 20, 0.3);
+      backdrop-filter: blur(10px);
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #39ff14;
+      box-shadow: 0 0 10px #39ff14;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+
+      0%,
+      100% {
+        opacity: 1;
+        transform: scale(1);
+      }
+
+      50% {
+        opacity: 0.7;
+        transform: scale(1.1);
+      }
+    }
+
+    /* 主内容区 */
+    .main {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: 1fr 360px 320px;
+      gap: 0;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    /* 视频容器 - 最大化显示 */
+    .video-card {
+      position: relative;
+      background: #000;
+      overflow: hidden;
+    }
+
+    .video-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at center, rgba(57, 255, 20, 0.03), transparent 70%);
+      pointer-events: none;
+    }
+
+    .video-header {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      right: 20px;
+      z-index: 10;
+      background: rgba(13, 17, 23, 0.9);
+      border: 1px solid rgba(57, 255, 20, 0.4);
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-weight: 600;
+      font-size: 14px;
+      color: #e8f0fe;
+      backdrop-filter: blur(15px);
+    }
+
+    #video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+      border-radius: 0;
+    }
+
+    /* 中间信息面板 */
+    .metrics-panel {
+      background: linear-gradient(180deg, rgba(22, 25, 37, 0.98), rgba(13, 17, 23, 0.98));
+      border-left: 1px solid rgba(57, 255, 20, 0.3);
+      padding: 24px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* 右侧日志面板 */
+    .log-panel {
+      background: linear-gradient(180deg, rgba(22, 25, 37, 0.98), rgba(13, 17, 23, 0.98));
+      border-left: 1px solid rgba(57, 255, 20, 0.3);
+      padding: 24px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      gap: 20px;
+    }
+    
+    /* 日志区域容器（限制高度） */
+    .log-section {
+      display: flex;
+      flex-direction: column;
+      flex: 0 0 auto;
+      max-height: 40vh;  /* 限制日志区域最大高度为视口的40% */
+      min-height: 200px;  /* 最小高度保证可读性 */
+    }
+
+    .log-header {
+      font-size: 14px;
+      font-weight: 700;
+      color: #e8f0fe;
+      margin-bottom: 16px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(57, 255, 20, 0.3);
+      letter-spacing: 0.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .log-counter {
+      font-size: 11px;
+      color: #8ab4f8;
+      font-weight: 500;
+      background: rgba(57, 255, 20, 0.1);
+      padding: 4px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(57, 255, 20, 0.2);
+    }
+
+    .log-container {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;  /* 允许 flex 子元素收缩 */
+    }
+
+    /* 自定义滚动条样式 */
+    .log-container::-webkit-scrollbar,
+    .metrics-panel::-webkit-scrollbar,
+    .log-section::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .log-container::-webkit-scrollbar-track,
+    .metrics-panel::-webkit-scrollbar-track,
+    .log-section::-webkit-scrollbar-track {
+      background: rgba(13, 17, 23, 0.5);
+      border-radius: 3px;
+    }
+
+    .log-container::-webkit-scrollbar-thumb,
+    .metrics-panel::-webkit-scrollbar-thumb,
+    .log-section::-webkit-scrollbar-thumb {
+      background: rgba(57, 255, 20, 0.3);
+      border-radius: 3px;
+    }
+
+    .log-container::-webkit-scrollbar-thumb:hover,
+    .metrics-panel::-webkit-scrollbar-thumb:hover,
+    .log-section::-webkit-scrollbar-thumb:hover {
+      background: rgba(57, 255, 20, 0.5);
+    }
+
+    .log-item {
+      background: rgba(45, 54, 81, 0.4);
+      border: 1px solid rgba(57, 255, 20, 0.15);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      line-height: 1.5;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      animation: slideIn 0.3s ease-out;
+      transition: all 0.2s ease;
+    }
+
+    @keyframes slideIn {
+      from {
+        opacity: 0;
+        transform: translateX(-10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    .log-item:hover {
+      background: rgba(45, 54, 81, 0.6);
+      border-color: rgba(57, 255, 20, 0.3);
+      transform: translateX(2px);
+    }
+
+    .log-time {
+      color: #7f8fab;
+      font-family: 'Courier New', monospace;
+      font-size: 11px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .log-icon {
+      font-size: 14px;
+      flex-shrink: 0;
+      line-height: 1.2;
+    }
+
+    .log-message {
+      color: #e8f0fe;
+      flex: 1;
+      word-break: break-word;
+    }
+
+    /* 日志类型颜色 */
+    .log-item.log-success {
+      border-left: 3px solid #39ff14;
+      background: rgba(57, 255, 20, 0.05);
+    }
+
+    .log-item.log-success .log-icon {
+      color: #39ff14;
+    }
+
+    .log-item.log-info {
+      border-left: 3px solid #00f0ff;
+      background: rgba(0, 240, 255, 0.05);
+    }
+
+    .log-item.log-info .log-icon {
+      color: #00f0ff;
+    }
+
+    .log-item.log-warning {
+      border-left: 3px solid #ffd700;
+      background: rgba(255, 215, 0, 0.05);
+    }
+
+    .log-item.log-warning .log-icon {
+      color: #ffd700;
+    }
+
+    .log-item.log-error {
+      border-left: 3px solid #ff4040;
+      background: rgba(255, 64, 64, 0.05);
+    }
+
+    .log-item.log-error .log-icon {
+      color: #ff4040;
+    }
+
+    .metrics-section {
+      margin-bottom: 0;
+    }
+
+    .section-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #e8f0fe;
+      margin-bottom: 16px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(57, 255, 20, 0.3);
+      letter-spacing: 0.5px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .stat-item {
+      background: rgba(45, 54, 81, 0.6);
+      border: 1px solid rgba(57, 255, 20, 0.2);
+      border-radius: 12px;
+      padding: 16px 12px;
+      transition: all 0.3s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .stat-item::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -100%;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(57, 255, 20, 0.1), transparent);
+      transition: left 0.5s;
+    }
+
+    .stat-item:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 25px rgba(57, 255, 20, 0.3);
+      border-color: rgba(57, 255, 20, 0.6);
+    }
+
+    .stat-item:hover::before {
+      left: 100%;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      color: #8ab4f8;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+
+    .stat-value {
+      font-size: 22px;
+      font-weight: 800;
+      color: #e8f0fe;
+      line-height: 1.1;
+    }
+
+    .stat-unit {
+      font-size: 12px;
+      color: #8ab4f8;
+      font-weight: 500;
+    }
+
+    /* 单列统计项 */
+    .stat-single {
+      grid-column: 1 / -1;
+    }
+
+    .rtmp-info {
+      background: rgba(0, 240, 255, 0.1);
+      border-color: rgba(0, 240, 255, 0.4);
+    }
+
+    .rtmp-info .stat-value {
+      color: #00f0ff;
+    }
+
+    /* 机器人控制面板 */
+    .control-section {
+      background: linear-gradient(135deg, rgba(57, 255, 20, 0.08), rgba(0, 240, 255, 0.05));
+      border: 1px solid rgba(57, 255, 20, 0.25);
+      border-radius: 16px;
+      padding: 28px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+    
+    /* 紧凑版机器人控制面板（最小高度，但按钮尺寸与Chassis Control保持一致） */
+    .control-section.compact {
+      padding: 12px 16px;
+      border-radius: 12px;
+      flex: 0 0 auto;  /* 不自动扩展，保持最小高度 */
+    }
+    
+    .control-section.compact .section-title {
+      font-size: 12px;
+      margin-bottom: 10px;
+      padding-bottom: 6px;
+    }
+    
+    .control-section.compact .control-grid {
+      gap: 10px;  /* 与Chassis Control保持一致 */
+    }
+    
+    /* 按钮尺寸与Chassis Control保持一致，不覆盖默认样式 */
+    .control-section.compact .control-btn {
+      /* 使用默认的 .control-btn 样式，不覆盖尺寸 */
+      padding: 12px 10px;  /* 与Chassis Control一致 */
+      min-height: 70px;  /* 与Chassis Control一致 */
+      font-size: 11px;  /* 与Chassis Control一致 */
+    }
+    
+    .control-section.compact .btn-icon {
+      font-size: 18px;  /* 与Chassis Control一致 */
+    }
+    
+    .control-section.compact .btn-label {
+      font-size: 10px;  /* 与Chassis Control一致 */
+      line-height: 1.2;  /* 与Chassis Control一致 */
+    }
+
+    .control-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .control-btn {
+      position: relative;
+      padding: 12px 10px;
+      border-radius: 10px;
+      border: 1px solid;
+      background: rgba(13, 17, 23, 0.8);
+      color: #e8f0fe;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      overflow: hidden;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      backdrop-filter: blur(10px);
+      min-height: 70px;
+    }
+
+    .control-btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: conic-gradient(from 0deg, transparent 0deg, rgba(57, 255, 20, 0.3) 90deg, transparent 180deg);
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    .control-btn::after {
+      content: '';
+      position: absolute;
+      inset: 2px;
+      background: rgba(13, 17, 23, 0.9);
+      border-radius: 10px;
+      z-index: 1;
+    }
+
+    .control-btn-inner {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      text-align: center;
+      justify-content: center;
+      height: 100%;
+    }
+
+    .btn-icon {
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .btn-label {
+      font-size: 10px;
+      line-height: 1.2;
+    }
+
+    /* 按钮类型样式 */
+    .btn-localize {
+      border-color: rgba(57, 255, 20, 0.6);
+      background: linear-gradient(135deg, rgba(57, 255, 20, 0.15), rgba(0, 240, 255, 0.08));
+    }
+
+    .btn-navigate {
+      border-color: rgba(0, 240, 255, 0.6);
+      background: linear-gradient(135deg, rgba(0, 240, 255, 0.15), rgba(57, 255, 20, 0.08));
+    }
+
+    .btn-start {
+      border-color: rgba(0, 255, 128, 0.7);
+      background: linear-gradient(135deg, rgba(0, 255, 128, 0.2), rgba(57, 255, 20, 0.1));
+    }
+
+    .btn-shutdown {
+      border-color: rgba(255, 64, 96, 0.7);
+      background: linear-gradient(135deg, rgba(255, 64, 96, 0.15), rgba(255, 128, 160, 0.08));
+      color: #ff99aa;
+    }
+
+    .btn-emergency {
+      border-color: rgba(255, 0, 0, 0.8);
+      background: linear-gradient(135deg, rgba(255, 0, 0, 0.25), rgba(255, 64, 64, 0.15));
+      color: #ff6666;
+      box-shadow: 0 0 15px rgba(255, 0, 0, 0.4);
+      animation: emergencyPulse 2s infinite;
+    }
+
+    @keyframes emergencyPulse {
+      0%, 100% {
+        box-shadow: 0 0 15px rgba(255, 0, 0, 0.4);
+      }
+      50% {
+        box-shadow: 0 0 25px rgba(255, 0, 0, 0.6);
+      }
+    }
+
+    .btn-emergency:hover {
+      box-shadow: 0 0 30px rgba(255, 0, 0, 0.7);
+      transform: translateY(-2px) scale(1.03);
+    }
+    
+    /* 急停按钮跨3列 */
+    .btn-emergency {
+      grid-column: 1 / -1;
+    }
+
+    .btn-reboot {
+      border-color: rgba(255, 193, 7, 0.7);
+      background: linear-gradient(135deg, rgba(255, 193, 7, 0.15), rgba(255, 208, 64, 0.08));
+      color: #ffd27a;
+    }
+
+    .btn-charge {
+      border-color: rgba(147, 51, 234, 0.6);
+      background: linear-gradient(135deg, rgba(147, 51, 234, 0.15), rgba(0, 240, 255, 0.08));
+    }
+
+    /* 新按钮样式 */
+    .btn-follow-start {
+      border-color: rgba(0, 200, 255, 0.6);
+      background: linear-gradient(135deg, rgba(0, 200, 255, 0.15), rgba(57, 255, 20, 0.08));
+    }
+
+    .btn-follow-stop {
+      border-color: rgba(255, 140, 0, 0.6);
+      background: linear-gradient(135deg, rgba(255, 140, 0, 0.15), rgba(255, 193, 7, 0.08));
+      color: #ffb84d;
+    }
+
+    .btn-patrol-start {
+      border-color: rgba(0, 255, 200, 0.6);
+      background: linear-gradient(135deg, rgba(0, 255, 200, 0.15), rgba(0, 240, 255, 0.08));
+    }
+
+    .btn-patrol-stop {
+      border-color: rgba(255, 165, 0, 0.6);
+      background: linear-gradient(135deg, rgba(255, 165, 0, 0.15), rgba(255, 193, 7, 0.08));
+      color: #ffcc80;
+    }
+
+    .btn-force-stop {
+      border-color: rgba(255, 100, 100, 0.7);
+      background: linear-gradient(135deg, rgba(255, 100, 100, 0.2), rgba(255, 64, 64, 0.15));
+      color: #ff8888;
+    }
+
+    .btn-restart-service {
+      border-color: rgba(100, 149, 237, 0.6);
+      background: linear-gradient(135deg, rgba(100, 149, 237, 0.15), rgba(147, 51, 234, 0.08));
+      color: #a8c0ff;
+    }
+
+    .btn-emergency-park {
+      border-color: rgba(255, 50, 50, 0.8);
+      background: linear-gradient(135deg, rgba(255, 50, 50, 0.25), rgba(255, 100, 100, 0.15));
+      color: #ff7777;
+      box-shadow: 0 0 10px rgba(255, 50, 50, 0.3);
+    }
+
+    /* 底盘控制按钮样式 */
+    .btn-gear-p {
+      border-color: rgba(255, 193, 7, 0.6);
+      background: linear-gradient(135deg, rgba(255, 193, 7, 0.15), rgba(255, 208, 64, 0.08));
+      color: #ffd27a;
+    }
+
+    .btn-gear-r {
+      border-color: rgba(255, 64, 96, 0.6);
+      background: linear-gradient(135deg, rgba(255, 64, 96, 0.15), rgba(255, 128, 160, 0.08));
+      color: #ff99aa;
+    }
+
+    .btn-gear-n {
+      border-color: rgba(158, 158, 158, 0.6);
+      background: linear-gradient(135deg, rgba(158, 158, 158, 0.15), rgba(189, 189, 189, 0.08));
+      color: #e0e0e0;
+    }
+
+    .btn-gear-d {
+      border-color: rgba(0, 255, 128, 0.6);
+      background: linear-gradient(135deg, rgba(0, 255, 128, 0.15), rgba(57, 255, 20, 0.08));
+      color: #7fff9f;
+    }
+
+    .btn-speed-05, .btn-speed-10, .btn-speed-15, .btn-speed-20 {
+      border-color: rgba(0, 200, 255, 0.6);
+      background: linear-gradient(135deg, rgba(0, 200, 255, 0.15), rgba(0, 240, 255, 0.08));
+      color: #7fd9ff;
+    }
+
+    .btn-steer-left, .btn-steer-right {
+      border-color: rgba(255, 193, 7, 0.6);
+      background: linear-gradient(135deg, rgba(255, 193, 7, 0.15), rgba(255, 208, 64, 0.08));
+      color: #ffd27a;
+    }
+
+    .btn-steer-center {
+      border-color: rgba(57, 255, 20, 0.6);
+      background: linear-gradient(135deg, rgba(57, 255, 20, 0.15), rgba(0, 255, 128, 0.08));
+      color: #7fff9f;
+    }
+
+    .btn-brake-light {
+      border-color: rgba(255, 235, 59, 0.6);
+      background: linear-gradient(135deg, rgba(255, 235, 59, 0.15), rgba(255, 245, 87, 0.08));
+      color: #fff9c4;
+    }
+
+    .btn-brake-medium {
+      border-color: rgba(255, 152, 0, 0.6);
+      background: linear-gradient(135deg, rgba(255, 152, 0, 0.15), rgba(255, 183, 77, 0.08));
+      color: #ffcc80;
+    }
+
+    .btn-brake-heavy {
+      border-color: rgba(244, 67, 54, 0.6);
+      background: linear-gradient(135deg, rgba(244, 67, 54, 0.15), rgba(239, 83, 80, 0.08));
+      color: #ff8a80;
+    }
+
+    .btn-brake-release {
+      border-color: rgba(76, 175, 80, 0.6);
+      background: linear-gradient(135deg, rgba(76, 175, 80, 0.15), rgba(129, 199, 132, 0.08));
+      color: #a5d6a7;
+    }
+
+    /* IO控制按钮样式 */
+    .btn-io-enable {
+      border-color: rgba(76, 175, 80, 0.6);
+      background: linear-gradient(135deg, rgba(76, 175, 80, 0.15), rgba(129, 199, 132, 0.08));
+      color: #a5d6a7;
+    }
+
+    .btn-io-disable {
+      border-color: rgba(158, 158, 158, 0.6);
+      background: linear-gradient(135deg, rgba(158, 158, 158, 0.15), rgba(189, 189, 189, 0.08));
+      color: #e0e0e0;
+    }
+
+    .btn-turn-left, .btn-turn-right {
+      border-color: rgba(255, 193, 7, 0.6);
+      background: linear-gradient(135deg, rgba(255, 193, 7, 0.15), rgba(255, 208, 64, 0.08));
+      color: #ffd27a;
+    }
+
+    .btn-turn-off {
+      border-color: rgba(158, 158, 158, 0.6);
+      background: linear-gradient(135deg, rgba(158, 158, 158, 0.15), rgba(189, 189, 189, 0.08));
+      color: #e0e0e0;
+    }
+
+    .btn-contour-on {
+      border-color: rgba(255, 235, 59, 0.6);
+      background: linear-gradient(135deg, rgba(255, 235, 59, 0.15), rgba(255, 245, 87, 0.08));
+      color: #fff9c4;
+    }
+
+    .btn-contour-off {
+      border-color: rgba(97, 97, 97, 0.6);
+      background: linear-gradient(135deg, rgba(97, 97, 97, 0.15), rgba(158, 158, 158, 0.08));
+      color: #bdbdbd;
+    }
+
+    .btn-force-power-on {
+      border-color: rgba(156, 39, 176, 0.6);
+      background: linear-gradient(135deg, rgba(156, 39, 176, 0.15), rgba(171, 71, 188, 0.08));
+      color: #ce93d8;
+    }
+
+    .btn-force-power-off {
+      border-color: rgba(158, 158, 158, 0.6);
+      background: linear-gradient(135deg, rgba(158, 158, 158, 0.15), rgba(189, 189, 189, 0.08));
+      color: #e0e0e0;
+    }
+
+    /* 按钮交互效果 */
+    .control-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 20px rgba(57, 255, 20, 0.4);
+    }
+
+    .control-btn:hover::before {
+      opacity: 1;
+      animation: spin 1.5s linear infinite;
+    }
+
+    .control-btn:active {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px rgba(57, 255, 20, 0.3);
+    }
+
+    @keyframes spin {
+      0% {
+        transform: rotate(0deg);
+      }
+
+      100% {
+        transform: rotate(360deg);
+      }
+    }
+
+    /* 按钮状态反馈 */
+    .control-btn.sending {
+      opacity: 0.7;
+      cursor: wait;
+    }
+
+    .control-btn.sending::after {
+      background: rgba(57, 255, 20, 0.2);
+    }
+
+    /* 底部状态栏 */
+    .footer {
+      grid-column: 1 / -1;
+      background: rgba(13, 17, 23, 0.9);
+      border-top: 1px solid rgba(57, 255, 20, 0.2);
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #7f8fab;
+      backdrop-filter: blur(15px);
+    }
+
+    /* 加载动画 */
+    .loading {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: #8ab4f8;
+    }
+
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid rgba(57, 255, 20, 0.2);
+      border-top: 3px solid #39ff14;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+      margin-bottom: 16px;
+    }
+
+    /* 响应式 */
+    @media (max-width: 1400px) {
+      .main {
+        grid-template-columns: 1fr 320px 280px;
+      }
+    }
+
+    @media (max-width: 1200px) {
+      .container {
+        grid-template-columns: 1fr;
+        grid-template-rows: 80px 1fr auto auto 40px;
+      }
+
+      .main {
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr auto auto;
+      }
+
+      .metrics-panel {
+        grid-row: 2;
+        border-left: none;
+        border-top: 1px solid rgba(57, 255, 20, 0.3);
+        max-height: 500px;
+      }
+
+      .log-panel {
+        grid-row: 3;
+        border-left: none;
+        border-top: 1px solid rgba(57, 255, 20, 0.3);
+        max-height: 400px;
+      }
+
+      .control-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (max-width: 768px) {
+      .control-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <!-- 顶部状态栏 -->
+    <header class="header">
+      <div class="header-left">
+        <h1>RealSense Debug Preview</h1>
+        <div class="mode">Mode: Prod | HTTP preview on port <span id="port">{{ port }}</span></div>
+      </div>
+      <div class="status-pill">
+        <div class="status-dot"></div>
+        <span data-resolution>{{ width }}x{{ height }} @ {{ fps }}fps</span>
+      </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <div class="main">
+      <!-- 视频预览 -->
+      <div class="video-card">
+        <!-- <div class="video-header">Live Preview</div> -->
+        <video id="video" controls autoplay muted playsinline poster="" class="loading">
+          <div class="spinner"></div>
+          <div>Loading stream...</div>
+        </video>
+      </div>
+
+      <!-- 中间控制面板 -->
+      <div class="metrics-panel">
+        <!-- 流指标 -->
+        <!-- <div class="metrics-section">
+          <div class="section-title">Stream Metrics</div>
+          <div class="stats-grid">
+            <div class="stat-item">
+              <div class="stat-label">Measured FPS</div>
+              <div class="stat-value" id="fps">--</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-label">Raw Rate</div>
+              <div class="stat-value" id="raw">-- <span class="stat-unit">Mbps</span></div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-label">HLS Rate</div>
+              <div class="stat-value" id="mjpeg">-- <span class="stat-unit">Mbps</span></div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-label">Frame Size</div>
+              <div class="stat-value" id="size">-- <span class="stat-unit">KB</span></div>
+            </div>
+          </div>
+        </div> -->
+
+        <!-- 底盘控制面板 -->
+        <div class="metrics-section control-section">
+          <div class="section-title">Chassis Control</div>
+          <div class="control-grid">
+            <!-- 档位控制 -->
+            <button class="control-btn btn-gear-p" data-command="gear_p">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🅿️</div>
+                <div class="btn-label">P档</div>
+              </div>
+            </button>
+            <button class="control-btn btn-gear-r" data-command="gear_r">
+              <div class="control-btn-inner">
+                <div class="btn-icon">⏪</div>
+                <div class="btn-label">R档</div>
+              </div>
+            </button>
+            <button class="control-btn btn-gear-n" data-command="gear_n">
+              <div class="control-btn-inner">
+                <div class="btn-icon">⏸️</div>
+                <div class="btn-label">N档</div>
+              </div>
+            </button>
+            <button class="control-btn btn-gear-d" data-command="gear_d">
+              <div class="control-btn-inner">
+                <div class="btn-icon">▶️</div>
+                <div class="btn-label">D档</div>
+              </div>
+            </button>
+            <!-- 速度控制 -->
+            <button class="control-btn btn-speed-05" data-command="speed_05">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🚗</div>
+                <div class="btn-label">0.5m/s</div>
+              </div>
+            </button>
+            <!-- <button class="control-btn btn-speed-10" data-command="speed_10">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🚗</div>
+                <div class="btn-label">1.0m/s</div>
+              </div>
+            </button>
+            <button class="control-btn btn-speed-15" data-command="speed_15">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🚗</div>
+                <div class="btn-label">1.5m/s</div>
+              </div>
+            </button>
+            <button class="control-btn btn-speed-20" data-command="speed_20">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🚗</div>
+                <div class="btn-label">2.0m/s</div>
+              </div>
+            </button> -->
+            <!-- 转向控制 -->
+            <!-- <button class="control-btn btn-steer-left" data-command="steer_left">
+              <div class="control-btn-inner">
+                <div class="btn-icon">↶</div>
+                <div class="btn-label">左转15°</div>
+              </div>
+            </button>
+            <button class="control-btn btn-steer-center" data-command="steer_center">
+              <div class="control-btn-inner">
+                <div class="btn-icon">⬆️</div>
+                <div class="btn-label">回正</div>
+              </div>
+            </button>
+            <button class="control-btn btn-steer-right" data-command="steer_right">
+              <div class="control-btn-inner">
+                <div class="btn-icon">↷</div>
+                <div class="btn-label">右转15°</div>
+              </div>
+            </button> -->
+            <!-- 制动控制 -->
+            <button class="control-btn btn-brake-light" data-command="brake_light">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🟡</div>
+                <div class="btn-label">轻刹</div>
+              </div>
+            </button>
+            <!-- <button class="control-btn btn-brake-medium" data-command="brake_medium">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🟠</div>
+                <div class="btn-label">中刹</div>
+              </div>
+            </button> -->
+            <button class="control-btn btn-brake-heavy" data-command="brake_heavy">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🔴</div>
+                <div class="btn-label">重刹</div>
+              </div>
+            </button>
+            <button class="control-btn btn-brake-release" data-command="brake_release">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🟢</div>
+                <div class="btn-label">释放</div>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- IO控制面板 -->
+        <div class="metrics-section control-section">
+          <div class="section-title">IO Control</div>
+          <div class="control-grid">
+            <!-- I/O使能 -->
+            <button class="control-btn btn-io-enable" data-command="io_enable">
+              <div class="control-btn-inner">
+                <div class="btn-icon">⚡</div>
+                <div class="btn-label">I/O使能</div>
+              </div>
+            </button>
+            <button class="control-btn btn-io-disable" data-command="io_disable">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🔌</div>
+                <div class="btn-label">I/O禁用</div>
+              </div>
+            </button>
+            <!-- 转向灯 -->
+            <button class="control-btn btn-turn-left" data-command="turn_left">
+              <div class="control-btn-inner">
+                <div class="btn-icon">⬅️</div>
+                <div class="btn-label">左转向</div>
+              </div>
+            </button>
+            <button class="control-btn btn-turn-right" data-command="turn_right">
+              <div class="control-btn-inner">
+                <div class="btn-icon">➡️</div>
+                <div class="btn-label">右转向</div>
+              </div>
+            </button>
+            <button class="control-btn btn-turn-off" data-command="turn_off">
+              <div class="control-btn-inner">
+                <div class="btn-icon">⏹️</div>
+                <div class="btn-label">转向灯关</div>
+              </div>
+            </button>
+            <!-- 示廓灯 -->
+            <button class="control-btn btn-contour-on" data-command="contour_on">
+              <div class="control-btn-inner">
+                <div class="btn-icon">💡</div>
+                <div class="btn-label">示廓灯开</div>
+              </div>
+            </button>
+            <button class="control-btn btn-contour-off" data-command="contour_off">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🌑</div>
+                <div class="btn-label">示廓灯关</div>
+              </div>
+            </button>
+            <!-- 强制上电 -->
+            <!-- <button class="control-btn btn-force-power-on" data-command="force_power_on">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🔋</div>
+                <div class="btn-label">强制上电</div>
+              </div>
+            </button>
+            <button class="control-btn btn-force-power-off" data-command="force_power_off">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🔌</div>
+                <div class="btn-label">取消上电</div>
+              </div>
+            </button> -->
+          </div>
+        </div>
+
+      </div>
+
+      <!-- 右侧日志面板 -->
+      <div class="log-panel">
+        <!-- 机器人控制面板（移动到最顶部，最小高度） -->
+        <div class="metrics-section control-section compact">
+          <div class="section-title">Robot Control</div>
+          <div class="control-grid">
+            <!-- <button class="control-btn btn-localize" data-command="localize">
+              <div class="control-btn-inner">
+                <div class="btn-icon">📍</div>
+                <div class="btn-label">定位</div>
+              </div>
+            </button>
+            <button class="control-btn btn-navigate" data-command="navigate">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🧭</div>
+                <div class="btn-label">导航</div>
+              </div>
+            </button>
+            <button class="control-btn btn-start" data-command="start">
+              <div class="control-btn-inner">
+                <div class="btn-icon">▶️</div>
+                <div class="btn-label">启动</div>
+              </div>
+            </button>
+            <button class="control-btn btn-shutdown" data-command="shutdown">
+              <div class="control-btn-inner">
+                <div class="btn-icon">⏹️</div>
+                <div class="btn-label">关闭</div>
+              </div>
+            </button>
+            <button class="control-btn btn-reboot" data-command="reboot">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🔄</div>
+                <div class="btn-label">重启</div>
+              </div>
+            </button>
+            <button class="control-btn btn-charge" data-command="charge">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🔋</div>
+                <div class="btn-label">充电</div>
+              </div>
+            </button>
+            <button class="control-btn btn-emergency" data-command="emergency">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🛑</div>
+                <div class="btn-label">急停</div>
+              </div>
+            </button> -->
+            <button class="control-btn btn-follow-start" data-command="start_follow">
+              <div class="control-btn-inner">
+                <div class="btn-icon">👥</div>
+                <div class="btn-label">开始跟随</div>
+              </div>
+            </button>
+            <button class="control-btn btn-follow-stop" data-command="stop_follow">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🚫</div>
+                <div class="btn-label">停止跟随</div>
+              </div>
+            </button>
+            <button class="control-btn btn-patrol-start" data-command="start_patrol">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🚶</div>
+                <div class="btn-label">开始巡逻</div>
+              </div>
+            </button>
+            <button class="control-btn btn-patrol-stop" data-command="stop_patrol">
+              <div class="control-btn-inner">
+                <div class="btn-icon">⏸️</div>
+                <div class="btn-label">停止巡逻</div>
+              </div>
+            </button>
+            <button class="control-btn btn-force-stop" data-command="force_stop">
+              <div class="control-btn-inner">
+                <div class="btn-icon">⛔</div>
+                <div class="btn-label">强制停止</div>
+              </div>
+            </button>
+            <button class="control-btn btn-restart-service" data-command="restart_service">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🔄</div>
+                <div class="btn-label">重启服务</div>
+              </div>
+            </button>
+            <button class="control-btn btn-emergency-park" data-command="emergency_park">
+              <div class="control-btn-inner">
+                <div class="btn-icon">🅿️</div>
+                <div class="btn-label">紧急停车</div>
+              </div>
+            </button>
+          </div>
+        </div>
+        
+        <!-- 日志区域（限制高度） -->
+        <div class="log-section">
+          <div class="log-header">
+            <span>操作日志</span>
+            <span class="log-counter" id="logCounter">0</span>
+          </div>
+          <div class="log-container" id="logContainer"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部状态 -->
+    <footer class="footer">
+      <span>Auto-refresh every 1s | Optimized for 1920x1080</span>
+    </footer>
+  </div>
+
+  <script>
+    // 全局状态
+    let hlsInstance = null;
+    let isVideoLoaded = false;
+    
+    // API 基础地址配置
+    // 说明：界面部署在 nginx-rtmp (端口 8184)，后端 API 部署在 status_control_server.py (端口 8082)
+    // nginx-rtmp 已配置代理：location /state_control { proxy_pass http://10.8.0.4:8082/state_control; }
+    // 使用相对路径，请求会发送到当前页面同一服务器（8184端口），然后通过 nginx-rtmp 代理转发到后端
+    const API_BASE = '';  // 相对路径，通过 nginx-rtmp 代理转发（推荐）
+    // const API_BASE = 'http://evaluation.rceid.com:8184';  // 绝对路径，直接指向 nginx-rtmp（备选方案）
+    
+    const MAX_LOG_ITEMS = 50;  // 最大日志条数
+
+    // 日志系统
+    const logSystem = {
+      container: null,
+      counter: null,
+      items: [],
+
+      init() {
+        this.container = document.getElementById('logContainer');
+        this.counter = document.getElementById('logCounter');
+        this.addLog('info', '系统初始化完成');
+      },
+
+      getTimeString() {
+        const now = new Date();
+        const hours = String(now.getHours()).padStart(2, '0');
+        const minutes = String(now.getMinutes()).padStart(2, '0');
+        const seconds = String(now.getSeconds()).padStart(2, '0');
+        return `${hours}:${minutes}:${seconds}`;
+      },
+
+      getIcon(type) {
+        const icons = {
+          success: '✅',
+          info: 'ℹ️',
+          warning: '⚠️',
+          error: '❌'
+        };
+        return icons[type] || icons.info;
+      },
+
+      addLog(type, message) {
+        const time = this.getTimeString();
+        const icon = this.getIcon(type);
+        
+        // 创建日志项
+        const logItem = document.createElement('div');
+        logItem.className = `log-item log-${type}`;
+        logItem.innerHTML = `
+          <span class="log-time">${time}</span>
+          <span class="log-icon">${icon}</span>
+          <span class="log-message">${message}</span>
+        `;
+
+        // 插入到顶部
+        if (this.container.firstChild) {
+          this.container.insertBefore(logItem, this.container.firstChild);
+        } else {
+          this.container.appendChild(logItem);
+        }
+
+        // 限制日志数量
+        this.items.push(logItem);
+        if (this.items.length > MAX_LOG_ITEMS) {
+          const oldItem = this.items.shift();
+          if (oldItem && oldItem.parentNode) {
+            oldItem.parentNode.removeChild(oldItem);
+          }
+        }
+
+        // 更新计数器
+        this.counter.textContent = this.items.length;
+
+        // 自动滚动到顶部（显示最新日志）
+        this.container.scrollTop = 0;
+      }
+    };
+
+    // 发送机器人控制指令
+    async function sendRobotCommand(command) {
+      const button = event.target.closest('.control-btn');
+      const originalText = button.innerHTML;
+
+      // 根据指令类型构建请求体和 API 路径
+      let requestBody = {};
+      let apiPath = '';
+      let commandName = command;
+      
+      if (command === 'localize') {
+        // 功能暂未实现，显示提示
+        logSystem.addLog('warning', '定位：功能暂未实现');
+        if (document.getElementById('status')) {
+          document.getElementById('status').textContent = '定位：功能暂未实现';
+        }
+        return;  // 直接返回，不发送请求
+      } else if (command === 'navigate') {
+        // 功能暂未实现，显示提示
+        logSystem.addLog('warning', '导航：功能暂未实现');
+        if (document.getElementById('status')) {
+          document.getElementById('status').textContent = '导航：功能暂未实现';
+        }
+        return;  // 直接返回，不发送请求
+      } else if (command === 'emergency') {
+        // 紧急停止：调用停止巡逻接口
+        requestBody = {};
+        commandName = '急停';
+        apiPath = '/state_control/stop_patrol';  // 使用停止巡逻接口
+      } else if (command === 'start_follow') {
+        requestBody = { force: false };  // status_control_server.py 的格式
+        commandName = '开始跟随';
+        apiPath = '/state_control/start_follow';  // 新 API
+      } else if (command === 'stop_follow') {
+        requestBody = {};  // status_control_server.py 不需要请求体
+        commandName = '停止跟随';
+        apiPath = '/state_control/stop_follow';  // 新 API
+      } else if (command === 'start_patrol') {
+        requestBody = { force: false };  // status_control_server.py 的格式
+        commandName = '开始巡逻';
+        apiPath = '/state_control/start_patrol';  // 新 API
+      } else if (command === 'stop_patrol') {
+        requestBody = {};  // status_control_server.py 不需要请求体
+        commandName = '停止巡逻';
+        apiPath = '/state_control/stop_patrol';  // 新 API
+      } else if (command === 'force_stop') {
+        // 强制停止：调用强制停止所有服务接口
+        requestBody = {};
+        commandName = '强制停止';
+        apiPath = '/state_control/force_stop_all';  // 使用强制停止所有服务接口
+      } else if (command === 'restart_service') {
+        // 重启服务：调用开始巡逻接口（force=true）
+        requestBody = { force: true };
+        commandName = '重启服务';
+        apiPath = '/state_control/start_patrol';  // 使用开始巡逻接口（强制重启）
+      } else if (command === 'emergency_park') {
+        // 紧急停车：发送P档和100%制动指令
+        requestBody = {
+          target_gear: 'P档',
+          target_brake: 100
+        };
+        commandName = '紧急停车';
+        apiPath = '/car_control/chassis_control_command';  // 通过nginx转发到/api/chassis_control_command
+      } else if (command === 'gear_p') {
+        // 档位：P档
+        requestBody = { target_gear: 'P档' };
+        commandName = 'P档';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'gear_r') {
+        // 档位：R档
+        requestBody = { target_gear: 'R档' };
+        commandName = 'R档';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'gear_n') {
+        // 档位：N档
+        requestBody = { target_gear: 'N档' };
+        commandName = 'N档';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'gear_d') {
+        // 档位：D档
+        requestBody = { target_gear: 'D档' };
+        commandName = 'D档';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'speed_05') {
+        // 速度：0.5m/s
+        requestBody = { target_speed: 0.5 };
+        commandName = '速度0.5m/s';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'speed_10') {
+        // 速度：1.0m/s
+        requestBody = { target_speed: 1.0 };
+        commandName = '速度1.0m/s';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'speed_15') {
+        // 速度：1.5m/s
+        requestBody = { target_speed: 1.5 };
+        commandName = '速度1.5m/s';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'speed_20') {
+        // 速度：2.0m/s
+        requestBody = { target_speed: 2.0 };
+        commandName = '速度2.0m/s';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'steer_left') {
+        // 转向：左转15度
+        requestBody = { target_steering_angle: -15.0 };
+        commandName = '左转15°';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'steer_center') {
+        // 转向：回正
+        requestBody = { target_steering_angle: 0.0 };
+        commandName = '转向回正';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'steer_right') {
+        // 转向：右转15度
+        requestBody = { target_steering_angle: 15.0 };
+        commandName = '右转15°';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'brake_light') {
+        // 制动：轻刹（20%）
+        requestBody = { target_brake: 20 };
+        commandName = '轻刹';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'brake_medium') {
+        // 制动：中刹（50%）
+        requestBody = { target_brake: 50 };
+        commandName = '中刹';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'brake_heavy') {
+        // 制动：重刹（80%）
+        requestBody = { target_brake: 80 };
+        commandName = '重刹';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'brake_release') {
+        // 制动：释放（0%）
+        requestBody = { target_brake: 0 };
+        commandName = '制动释放';
+        apiPath = '/car_control/chassis_control_command';
+      } else if (command === 'io_enable') {
+        // IO控制：使能
+        requestBody = { io_enable: true };
+        commandName = 'I/O使能';
+        apiPath = '/car_control/chassis_io_command';
+      } else if (command === 'io_disable') {
+        // IO控制：禁用
+        requestBody = { io_enable: false };
+        commandName = 'I/O禁用';
+        apiPath = '/car_control/chassis_io_command';
+      } else if (command === 'turn_left') {
+        // 转向灯：左转向
+        requestBody = { turn_signal: '左转向' };
+        commandName = '左转向灯';
+        apiPath = '/car_control/chassis_io_command';
+      } else if (command === 'turn_right') {
+        // 转向灯：右转向
+        requestBody = { turn_signal: '右转向' };
+        commandName = '右转向灯';
+        apiPath = '/car_control/chassis_io_command';
+      } else if (command === 'turn_off') {
+        // 转向灯：关闭
+        requestBody = { turn_signal: '全关' };
+        commandName = '转向灯关';
+        apiPath = '/car_control/chassis_io_command';
+      } else if (command === 'contour_on') {
+        // 示廓灯：开启
+        requestBody = { contour_light: true };
+        commandName = '示廓灯开';
+        apiPath = '/car_control/chassis_io_command';
+      } else if (command === 'contour_off') {
+        // 示廓灯：关闭
+        requestBody = { contour_light: false };
+        commandName = '示廓灯关';
+        apiPath = '/car_control/chassis_io_command';
+      } else if (command === 'force_power_on') {
+        // 强制上电：开启
+        requestBody = { force_power: true };
+        commandName = '强制上电';
+        apiPath = '/car_control/chassis_io_command';
+      } else if (command === 'force_power_off') {
+        // 强制上电：关闭
+        requestBody = { force_power: false };
+        commandName = '取消上电';
+        apiPath = '/car_control/chassis_io_command';
+      } else {
+        // 其他指令：功能暂未实现
+        logSystem.addLog('warning', `指令 "${command}"：功能暂未实现`);
+        if (document.getElementById('status')) {
+          document.getElementById('status').textContent = `指令 "${command}"：功能暂未实现`;
+        }
+        return;  // 直接返回，不发送请求
+      }
+
+      // 记录发送指令日志
+      logSystem.addLog('info', `发送指令: ${commandName}`);
+
+      try {
+        // 显示发送中状态
+        button.classList.add('sending');
+        button.innerHTML = '<div class="btn-icon">⏳</div><div class="btn-label">发送中...</div>';
+
+        // 构建请求 URL
+        const apiUrl = API_BASE ? `${API_BASE}${apiPath}` : apiPath;
+        
+        // 调试信息
+        console.log('API Request URL:', apiUrl);
+        console.log('API_BASE:', API_BASE);
+        console.log('Request Body:', requestBody);
+        
+        const response = await fetch(apiUrl, {
+          method: 'POST',
+          mode: 'cors',  // 明确指定 CORS 模式
+          headers: {
+            'accept': 'application/json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(requestBody)
+        }).catch(fetchError => {
+          // 捕获网络错误（包括 CORS 错误）
+          console.error('Fetch Error:', fetchError);
+          if (fetchError.name === 'TypeError' && fetchError.message.includes('fetch')) {
+            throw new Error('CORS 错误：无法连接到 API 服务器。请检查：\n1. 后端服务器是否配置了 CORS 头\n2. 或者配置 nginx-rtmp 代理转发请求');
+          }
+          throw fetchError;
+        });
+
+        // 检查 HTTP 响应状态
+        if (!response.ok) {
+          const errorText = await response.text().catch(() => '');
+          let errorMsg = `HTTP ${response.status}: ${response.statusText}`;
+          
+          // 针对常见错误提供更详细的提示
+          if (response.status === 405) {
+            errorMsg = '405 方法不允许：请检查 nginx 配置是否允许 POST 方法，确保 proxy_pass 正确配置';
+          } else if (response.status === 404) {
+            errorMsg = '404 接口不存在：请检查 nginx location //state_control 配置是否正确';
+          } else if (response.status === 502 || response.status === 503) {
+            errorMsg = `${response.status} 后端服务不可用：请检查后端 API 服务是否正常运行`;
+          }
+          
+          if (errorText) {
+            errorMsg += ` - ${errorText.substring(0, 200)}`; // 限制错误文本长度
+          }
+          
+          throw new Error(errorMsg);
+        }
+
+        // 解析响应 JSON
+        let data;
+        try {
+          data = await response.json();
+        } catch (parseError) {
+          throw new Error(`响应解析失败: ${parseError.message}`);
+        }
+
+        // 处理响应数据
+        // 底盘控制接口返回 success 字段，而不是 status
+        if (data.success === true || data.status === 'success' || data.status === 'already_running') {
+          // 构建成功消息
+          let successMessage = data.message || `${commandName}: 指令发送成功`;
+          if (data.new_state) {
+            successMessage += ` | 状态: ${data.new_state}`;
+          }
+          if (data.pid) {
+            successMessage += ` | PID: ${data.pid}`;
+          }
+          // 底盘控制接口返回 can_id
+          if (data.can_id) {
+            successMessage += ` | CAN ID: ${data.can_id}`;
+          }
+          
+          // 更新底部状态
+          if (document.getElementById('status')) {
+            document.getElementById('status').textContent = successMessage;
+          }
+
+          // 记录成功日志（包含运行的脚本信息）
+          let logMessage = data.message || `${commandName}: 指令发送成功`;
+          if (data.new_state) {
+            logMessage += ` [状态: ${data.new_state}]`;
+          }
+          if (data.running_scripts && data.running_scripts.length > 0) {
+            logMessage += ` [运行脚本: ${data.running_scripts.length}个]`;
+          }
+          if (data.pid) {
+            logMessage += ` [PID: ${data.pid}]`;
+          }
+          // 底盘控制接口返回 can_id
+          if (data.can_id) {
+            logMessage += ` [CAN ID: ${data.can_id}]`;
+          }
+          logSystem.addLog('success', logMessage);
+
+          // 如果有运行的脚本，记录详细信息
+          if (data.running_scripts && data.running_scripts.length > 0) {
+            data.running_scripts.forEach(script => {
+              logSystem.addLog('info', `  → ${script}`);
+            });
+          }
+
+          // 恢复按钮并显示成功反馈
+          setTimeout(() => {
+            button.classList.remove('sending');
+            button.innerHTML = originalText;
+          }, 1500);
+        } else if (data.status === 'already_running') {
+          // 服务已在运行中
+          const message = data.message || `${commandName}: 服务已在运行中`;
+          logSystem.addLog('info', message);
+          if (document.getElementById('status')) {
+            document.getElementById('status').textContent = message;
+          }
+          setTimeout(() => {
+            button.classList.remove('sending');
+            button.innerHTML = originalText;
+          }, 1500);
+        } else if (data.success === false) {
+          // 底盘控制接口返回 success: false
+          throw new Error(data.error || data.message || '指令执行失败');
+        } else {
+          // 响应状态不是 success
+          throw new Error(data.message || '指令执行失败');
+        }
+
+      } catch (error) {
+        console.error('Robot command failed:', error);
+        let errorMessage = error.message || '未知错误';
+        
+        // 检查是否是 CORS 错误
+        if (errorMessage.includes('CORS') || errorMessage.includes('blocked by CORS policy')) {
+          errorMessage = 'CORS 跨域错误：需要后端配置 CORS 头或使用 nginx 代理';
+          logSystem.addLog('error', `${commandName}: CORS 跨域错误 - 请检查服务器配置`);
+        } else if (errorMessage.includes('404')) {
+          errorMessage = 'API 接口不存在 (404) - 请检查 API 地址是否正确';
+          logSystem.addLog('error', `${commandName}: API 接口不存在 (404)`);
+        } else {
+          // 记录失败日志
+          logSystem.addLog('error', `${commandName}: 指令发送失败 (${errorMessage})`);
+        }
+        
+        if (document.getElementById('status')) {
+          document.getElementById('status').textContent = `${commandName}: 指令发送失败`;
+        }
+
+        // 恢复按钮并显示错误
+        button.classList.remove('sending');
+        button.innerHTML = '<div class="btn-icon">❌</div><div class="btn-label">失败</div>';
+        setTimeout(() => {
+          button.innerHTML = originalText;
+        }, 2000);
+      }
+    }
+
+    // 绑定控制按钮事件
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('.control-btn')) {
+        const command = e.target.closest('.control-btn').dataset.command;
+        sendRobotCommand(command);
+      }
+    });
+
+    // 初始化视频流
+    function initVideo() {
+      const video = document.getElementById('video');
+      const src = '/hls/realsense.m3u8';
+      const loadingEl = video.querySelector('.loading');
+
+      const hideLoading = () => {
+        if (loadingEl) loadingEl.style.display = 'none';
+        video.classList.remove('loading');
+      };
+
+      if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = src;
+        video.addEventListener('loadedmetadata', () => {
+          hideLoading();
+          logSystem.addLog('success', 'HLS视频流连接成功');
+        });
+        video.addEventListener('error', (e) => {
+          console.warn('Native HLS error:', e);
+          if (document.getElementById('status')) {
+            document.getElementById('status').textContent = 'HLS stream error';
+          }
+          logSystem.addLog('error', 'HLS视频流连接失败');
+        });
+        return;
+      }
+
+      if (Hls.isSupported()) {
+        hlsInstance = new Hls({
+          lowLatencyMode: true,
+          backBufferLength: 0,
+          liveSyncDurationCount: 1,
+          liveMaxLatencyDurationCount: 2,
+          maxBufferLength: 2,
+          startLevel: -1,
+          autoStartLoad: true,
+          enableWorker: false,
+        });
+
+        hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+          hideLoading();
+          isVideoLoaded = true;
+          if (document.getElementById('status')) {
+            document.getElementById('status').textContent = 'Stream connected';
+          }
+          logSystem.addLog('success', 'HLS视频流连接成功');
+        });
+
+        hlsInstance.on(Hls.Events.ERROR, (_, data) => {
+          if (data.fatal) {
+            console.warn('HLS fatal error:', data);
+            if (document.getElementById('status')) {
+              document.getElementById('status').textContent = 'Stream disconnected';
+            }
+            logSystem.addLog('error', 'HLS视频流连接失败');
+          }
+        });
+
+        hlsInstance.loadSource(src);
+        hlsInstance.attachMedia(video);
+      } else {
+        if (document.getElementById('status')) {
+          document.getElementById('status').textContent = 'HLS not supported';
+        }
+        logSystem.addLog('warning', '浏览器不支持HLS视频流');
+      }
+    }
+
+    // 更新统计信息（保持原有逻辑）
+    async function refreshStats() {
+      try {
+        const res = await fetch('/stats', { cache: 'no-cache' });
+        
+        // 检查 HTTP 响应状态
+        if (!res.ok) {
+          // 如果是 404，说明没有视频流服务，静默处理
+          if (res.status === 404) {
+            // 静默返回，不抛出错误
+            return;
+          }
+          throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+        }
+        
+        const text = await res.text();
+        let data;
+
+        try {
+          data = JSON.parse(text);
+        } catch {
+          if (text.trim().startsWith('<?xml')) {
+            const parser = new DOMParser();
+            const xml = parser.parseFromString(text, 'text/xml');
+            const streams = Array.from(xml.getElementsByTagName('stream'));
+            const stream = streams.find(s =>
+              (s.querySelector('name')?.textContent || '').trim() === 'realsense'
+            ) || streams[0];
+
+            if (!stream) {
+              // 没有找到流，静默返回（可能是视频流服务未启动）
+              return;
+            }
+
+            const videoMeta = stream.querySelector('meta video');
+            const fps = parseFloat(videoMeta?.querySelector('frame_rate')?.textContent || 0);
+            const bwVideo = parseFloat(stream.querySelector('bw_video')?.textContent || 0);
+            const bytesIn = parseFloat(stream.querySelector('bytes_in')?.textContent || 0);
+            const timeMs = parseFloat(stream.querySelector('time')?.textContent || 1);
+            const seconds = Math.max(timeMs / 1000, 0.001);
+            const rawMbps = bwVideo > 0 ? (bwVideo / 1024 / 1024) : 0;
+            const avgFrameKb = (bytesIn > 0 && fps > 0) ? ((bytesIn / seconds) / fps) / 1024 : 0;
+
+            data = {
+              fps, raw_mbps: rawMbps, mjpeg_mbps: rawMbps,
+              avg_frame_kb: avgFrameKb,
+              width_override: parseFloat(videoMeta?.querySelector('width')?.textContent || 0),
+              height_override: parseFloat(videoMeta?.querySelector('height')?.textContent || 0)
+            };
+          } else {
+            throw new Error('unrecognized stats format');
+          }
+        }
+
+        // 数据解析成功，更新 DOM（安全地检查元素是否存在）
+        const fpsEl = document.getElementById('fps');
+        const rawEl = document.getElementById('raw');
+        const mjpegEl = document.getElementById('mjpeg');
+        const sizeEl = document.getElementById('size');
+
+        if (fpsEl) fpsEl.textContent = (data.fps ?? 0).toFixed(1);
+        if (rawEl) rawEl.textContent = (data.raw_mbps ?? 0).toFixed(2);
+        if (mjpegEl) mjpegEl.textContent = (data.mjpeg_mbps ?? data.raw_mbps ?? 0).toFixed(2);
+        if (sizeEl) sizeEl.textContent = (data.avg_frame_kb ?? 0).toFixed(1);
+
+        const w = data.width ?? data.width_override ?? parseInt('{{ width }}');
+        const h = data.height ?? data.height_override ?? parseInt('{{ height }}');
+        if (w && h && !isNaN(w) && !isNaN(h)) {
+          document.querySelectorAll('[data-resolution]').forEach(el => {
+            const fpsText = data.fps ? ` @ ${data.fps.toFixed(0)}fps` : '';
+            el.innerHTML = `${w}x${h}${fpsText}`;
+          });
+        }
+
+        if (isVideoLoaded) {
+          const statusEl = document.getElementById('status');
+          if (statusEl) {
+            statusEl.textContent =
+              `${data.fps?.toFixed(0) ?? 0} FPS | ${data.raw_mbps?.toFixed(1) ?? 0} Mbps`;
+          }
+        }
+
+        // 数据更新成功，重置错误标记（允许下次失败时重新记录）
+        if (refreshStats.hasLoggedError) {
+          // 从失败状态恢复，记录恢复日志
+          logSystem.addLog('success', '统计数据获取已恢复');
+        }
+        refreshStats.hasLoggedError = false;
+
+      } catch (e) {
+        // 如果是 "no stream" 错误，说明视频流服务未启动，静默处理
+        if (e.message && e.message.includes('no stream')) {
+          // 静默返回，不输出错误
+          return;
+        }
+        
+        // 其他错误才记录
+        console.warn('Stats refresh failed:', e);
+        const statusEl = document.getElementById('status');
+        if (statusEl) {
+          statusEl.textContent = 'Stats unavailable';
+        }
+        // 只在首次失败时记录日志，避免刷屏
+        // 只有在成功恢复后再次失败时才会重新记录
+        if (!refreshStats.hasLoggedError) {
+          logSystem.addLog('warning', '统计数据获取失败');
+          refreshStats.hasLoggedError = true;
+        }
+      }
+    }
+
+    // ==================== 键盘控制功能 ====================
+    // 键盘控制状态
+    const keyboardControl = {
+      pressedKeys: new Set(),           // 当前按下的键
+      currentSpeed: 0,                 // 当前实际速度（m/s，渐变后的值）
+      targetSpeed: 0,                   // 目标速度（m/s，根据按键和档位计算）
+      currentSteeringAngle: 0,         // 当前转向角（度）
+      speedLevel: 0.5,                 // 速度档位（默认0.5 m/s）
+      isActive: false,                 // 是否正在控制
+      speedUpdateTimer: null,          // 速度渐变定时器
+      
+      // 速度渐变配置
+      dampingConfig: {
+        acceleration: 0.1,             // 加速度：0.1 m/s per 100ms
+        deceleration: 0.15,           // 减速度：0.15 m/s per 100ms（更快停止）
+        updateInterval: 100,          // 更新间隔：100ms
+        minSpeed: 0.05                // 最小速度阈值（低于此值视为停止）
+      },
+      
+      // 速度档位配置（数字键1-5）
+      speedLevels: {
+        '1': 0.2,
+        '2': 0.5,
+        '3': 1.0,
+        '4': 1.5,
+        '5': 2.0
+      },
+      
+      // 键位映射
+      keyMap: {
+        'w': 'forward',      // 前进
+        's': 'backward',     // 后退
+        'a': 'left',         // 左转
+        'd': 'right',        // 右转
+        ' ': 'stop'          // 空格：紧急停止
+      },
+      
+      // 初始化
+      init() {
+        // 监听键盘按下事件
+        document.addEventListener('keydown', (e) => this.handleKeyDown(e));
+        // 监听键盘松开事件
+        document.addEventListener('keyup', (e) => this.handleKeyUp(e));
+        
+        // 页面卸载时清理定时器
+        window.addEventListener('beforeunload', () => {
+          this.stopSpeedDamping();
+        });
+        
+        // 页面隐藏时停止控制（防止后台继续控制）
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) {
+            this.stopSpeedDamping();
+            this.pressedKeys.clear();
+            this.targetSpeed = 0;
+            this.stopChassisControl();
+          }
+        });
+        
+        logSystem.addLog('info', '键盘控制已启用: WASD控制方向, 1-5设置速度, 空格紧急停止 (速度渐变已启用)');
+      },
+      
+      // 处理按键按下
+      handleKeyDown(e) {
+        // 防止在输入框中触发
+        const target = e.target;
+        if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
+          return;
+        }
+        
+        // 处理空格键（可能是 ' ' 或 'Space'）
+        let key = e.key.toLowerCase();
+        if (e.key === ' ' || e.key === 'Space' || e.code === 'Space') {
+          key = ' ';
+        }
+        
+        // 速度档位设置（数字键1-5）
+        if (this.speedLevels[key]) {
+          const oldSpeedLevel = this.speedLevel;
+          this.speedLevel = this.speedLevels[key];
+          logSystem.addLog('info', `速度档位设置为: ${this.speedLevel} m/s`);
+          
+          // 如果正在控制（按住W或S），更新目标速度
+          if (this.pressedKeys.has('w')) {
+            this.targetSpeed = this.speedLevel;  // 前进
+            // 如果当前速度超过新档位，立即减速
+            if (this.currentSpeed > this.speedLevel) {
+              this.currentSpeed = this.speedLevel;
+            }
+          } else if (this.pressedKeys.has('s')) {
+            this.targetSpeed = -this.speedLevel;  // 后退
+            // 如果当前速度超过新档位，立即减速
+            if (this.currentSpeed < -this.speedLevel) {
+              this.currentSpeed = -this.speedLevel;
+            }
+          }
+          
+          e.preventDefault();
+          return;
+        }
+        
+        // 检查是否是控制键
+        const action = this.keyMap[key];
+        if (!action) {
+          return; // 不是控制键，忽略
+        }
+        
+        e.preventDefault(); // 防止默认行为（如空格键滚动页面）
+        
+        // 空格键：紧急停止
+        if (action === 'stop') {
+          this.emergencyStop();
+          return;
+        }
+        
+        // 添加到按下的键集合
+        if (!this.pressedKeys.has(key)) {
+          this.pressedKeys.add(key);
+          this.updateControlState();
+        }
+      },
+      
+      // 处理按键松开
+      handleKeyUp(e) {
+        // 防止在输入框中触发
+        const target = e.target;
+        if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
+          return;
+        }
+        
+        // 处理空格键（可能是 ' ' 或 'Space'）
+        let key = e.key.toLowerCase();
+        if (e.key === ' ' || e.key === 'Space' || e.code === 'Space') {
+          key = ' ';
+        }
+        
+        const action = this.keyMap[key];
+        if (!action || action === 'stop') {
+          return; // 空格键不需要处理松开
+        }
+        
+        // 从按下的键集合中移除
+        if (this.pressedKeys.has(key)) {
+          this.pressedKeys.delete(key);
+          this.updateControlState();
+        }
+      },
+      
+      // 更新控制状态（设置目标速度，启动速度渐变）
+      updateControlState() {
+        let targetSpeed = 0;
+        let steeringAngle = 0;
+        
+        // 计算目标速度（前进/后退）
+        if (this.pressedKeys.has('w')) {
+          targetSpeed = this.speedLevel;  // 前进
+        } else if (this.pressedKeys.has('s')) {
+          targetSpeed = -this.speedLevel; // 后退（负值）
+        }
+        
+        // 计算转向角（左转/右转）
+        if (this.pressedKeys.has('a')) {
+          steeringAngle = 30.0;   // 左转30度（修正：车辆系统负值为右转，正值为左转）
+        } else if (this.pressedKeys.has('d')) {
+          steeringAngle = -30.0;  // 右转30度（修正：车辆系统负值为右转，正值为左转）
+        }
+        
+        // 更新目标速度和转向角
+        this.targetSpeed = targetSpeed;
+        this.currentSteeringAngle = steeringAngle;
+        
+        // 判断是否需要速度渐变
+        const needsSpeedDamping = targetSpeed !== 0;
+        const wasActive = this.isActive;
+        this.isActive = targetSpeed !== 0 || steeringAngle !== 0;
+        
+        // 如果只有转向没有速度，直接发送指令（不启动速度渐变）
+        if (!needsSpeedDamping && steeringAngle !== 0) {
+          this.sendChassisControl(0, steeringAngle);
+          if (!wasActive) {
+            logSystem.addLog('info', '键盘控制: 原地转向');
+          }
+          return;
+        }
+        
+        // 如果有速度需求，启动速度渐变定时器
+        if (needsSpeedDamping) {
+          this.startSpeedDamping();
+          
+          // 如果从非激活变为激活，记录日志
+          if (!wasActive) {
+            const direction = targetSpeed > 0 ? '前进' : '后退';
+            const turn = steeringAngle > 0 ? '左转' : steeringAngle < 0 ? '右转' : '';  // 修正：正值为左转，负值为右转
+            const parts = [direction, turn].filter(Boolean);
+            let desc = parts.join('+');
+            desc += ` | 目标速度: ${Math.abs(targetSpeed)} m/s`;
+            logSystem.addLog('info', `键盘控制: ${desc} (速度渐变中)`);
+          }
+        } else {
+          // 没有控制输入，停止速度渐变并停止车辆
+          this.stopSpeedDamping();
+          this.stopChassisControl();
+          
+          // 如果从激活变为非激活，记录日志
+          if (wasActive) {
+            logSystem.addLog('info', '键盘控制: 已停止');
+          }
+        }
+      },
+      
+      // 启动速度渐变定时器
+      startSpeedDamping() {
+        // 如果定时器已经在运行，不需要重新启动
+        if (this.speedUpdateTimer !== null) {
+          return;
+        }
+        
+        // 启动速度更新定时器
+        this.speedUpdateTimer = setInterval(() => {
+          this.updateSpeed();
+        }, this.dampingConfig.updateInterval);
+      },
+      
+      // 停止速度渐变定时器
+      stopSpeedDamping() {
+        if (this.speedUpdateTimer !== null) {
+          clearInterval(this.speedUpdateTimer);
+          this.speedUpdateTimer = null;
+        }
+      },
+      
+      // 更新速度（速度渐变核心逻辑）
+      updateSpeed() {
+        const config = this.dampingConfig;
+        const targetSpeed = this.targetSpeed;
+        let currentSpeed = this.currentSpeed;
+        
+        // 方向切换检测：如果当前速度和目标速度方向相反，先减速到0
+        const isDirectionSwitch = (currentSpeed > 0 && targetSpeed < 0) || (currentSpeed < 0 && targetSpeed > 0);
+        
+        if (isDirectionSwitch) {
+          // 方向切换：先减速到0
+          if (currentSpeed > 0) {
+            currentSpeed = Math.max(0, currentSpeed - config.deceleration);
+          } else {
+            currentSpeed = Math.min(0, currentSpeed + config.deceleration);
+          }
+          
+          // 如果已经减速到0，可以开始反向加速
+          if (Math.abs(currentSpeed) < config.minSpeed) {
+            currentSpeed = 0;
+          }
+        } else if (targetSpeed === 0) {
+          // 目标速度为0：减速直到停止
+          if (currentSpeed > 0) {
+            currentSpeed = Math.max(0, currentSpeed - config.deceleration);
+          } else if (currentSpeed < 0) {
+            currentSpeed = Math.min(0, currentSpeed + config.deceleration);
+          }
+          
+          // 如果速度已经接近0，停止定时器
+          if (Math.abs(currentSpeed) < config.minSpeed) {
+            currentSpeed = 0;
+            this.stopSpeedDamping();
+            this.stopChassisControl();
+            return;
+          }
+        } else {
+          // 正常加速/减速：向目标速度靠近
+          if (Math.abs(currentSpeed) < Math.abs(targetSpeed)) {
+            // 加速：向目标速度靠近
+            const acceleration = targetSpeed > 0 ? config.acceleration : -config.acceleration;
+            currentSpeed += acceleration;
+            
+            // 限制：不能超过目标速度
+            if (targetSpeed > 0) {
+              currentSpeed = Math.min(currentSpeed, targetSpeed);
+            } else {
+              currentSpeed = Math.max(currentSpeed, targetSpeed);
+            }
+          } else if (Math.abs(currentSpeed) > Math.abs(targetSpeed)) {
+            // 减速：向目标速度靠近（档位降低的情况）
+            const deceleration = currentSpeed > 0 ? config.deceleration : -config.deceleration;
+            currentSpeed -= deceleration;
+            
+            // 限制：不能超过目标速度
+            if (targetSpeed > 0) {
+              currentSpeed = Math.max(currentSpeed, targetSpeed);
+            } else {
+              currentSpeed = Math.min(currentSpeed, targetSpeed);
+            }
+          }
+        }
+        
+        // 边界检查：确保速度在合理范围内
+        if (targetSpeed !== 0) {
+          if (targetSpeed > 0) {
+            currentSpeed = Math.max(0, Math.min(currentSpeed, targetSpeed));
+          } else {
+            currentSpeed = Math.min(0, Math.max(currentSpeed, targetSpeed));
+          }
+        } else {
+          currentSpeed = Math.max(-Math.abs(currentSpeed), Math.min(Math.abs(currentSpeed), 0));
+        }
+        
+        // 更新当前速度
+        this.currentSpeed = currentSpeed;
+        
+        // 发送控制指令（使用渐变后的速度）
+        if (Math.abs(currentSpeed) >= config.minSpeed || this.currentSteeringAngle !== 0) {
+          this.sendChassisControl(currentSpeed, this.currentSteeringAngle);
+        }
+      },
+      
+      // 发送底盘控制指令
+      async sendChassisControl(speed, steeringAngle) {
+        try {
+          const requestBody = {};
+          
+          // 设置速度（需要设置档位）
+          if (speed !== 0) {
+            // 速度为正时设置为D档，为负时设置为R档
+            requestBody.target_gear = speed > 0 ? 'D档' : 'R档';
+            requestBody.target_speed = Math.abs(speed);
+          } else {
+            // 速度为0时设置为N档
+            requestBody.target_gear = 'N档';
+            requestBody.target_speed = 0;
+          }
+          
+          // 设置转向角
+          if (steeringAngle !== 0) {
+            requestBody.target_steering_angle = steeringAngle;
+          } else {
+            requestBody.target_steering_angle = 0.0;
+          }
+          
+          // 发送指令（利用后端周期性发送机制）
+          const apiUrl = API_BASE ? `${API_BASE}/car_control/chassis_control_command` : '/car_control/chassis_control_command';
+          
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            mode: 'cors',
+            headers: {
+              'accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(requestBody)
+          });
+          
+          if (!response.ok) {
+            console.warn('键盘控制指令发送失败:', response.status);
+          }
+        } catch (error) {
+          console.warn('键盘控制指令发送错误:', error);
+        }
+      },
+      
+      // 停止底盘控制
+      async stopChassisControl() {
+        try {
+          const requestBody = {
+            target_gear: 'N档',
+            target_speed: 0,
+            target_steering_angle: 0.0,
+            target_brake: 0
+          };
+          
+          const apiUrl = API_BASE ? `${API_BASE}/car_control/chassis_control_command` : '/car_control/chassis_control_command';
+          
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            mode: 'cors',
+            headers: {
+              'accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(requestBody)
+          });
+          
+          if (!response.ok) {
+            console.warn('停止指令发送失败:', response.status);
+          }
+        } catch (error) {
+          console.warn('停止指令发送错误:', error);
+        }
+      },
+      
+      // 紧急停止
+      async emergencyStop() {
+        try {
+          // 立即停止速度渐变（不经过减速过程）
+          this.stopSpeedDamping();
+          
+          // 清除所有按下的键
+          this.pressedKeys.clear();
+          this.isActive = false;
+          this.targetSpeed = 0;
+          this.currentSpeed = 0;
+          this.currentSteeringAngle = 0;
+          
+          // 发送紧急停止指令（P档 + 100%制动）
+          const requestBody = {
+            target_gear: 'P档',
+            target_brake: 100
+          };
+          
+          const apiUrl = API_BASE ? `${API_BASE}/car_control/chassis_control_command` : '/car_control/chassis_control_command';
+          
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            mode: 'cors',
+            headers: {
+              'accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(requestBody)
+          });
+          
+          if (response.ok) {
+            logSystem.addLog('warning', '键盘控制: 紧急停止已触发');
+          }
+        } catch (error) {
+          console.warn('紧急停止指令发送错误:', error);
+        }
+      }
+    };
+    // ==================== 键盘控制功能结束 ====================
+
+    // 初始化
+    logSystem.init();
+    keyboardControl.init();  // 初始化键盘控制
+    initVideo();
+    setInterval(refreshStats, 1000);
+    refreshStats();
+
+    window.addEventListener('resize', () => {
+      const video = document.getElementById('video');
+      if (video) video.style.height = '100%';
+    });
+  </script>
+</body>
+
+</html>

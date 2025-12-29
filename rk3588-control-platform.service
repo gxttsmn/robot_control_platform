@@ -1,0 +1,50 @@
+[Unit]
+Description=RK3588 Control Platform - CAN Data Bridge Service
+After=network.target can0.service
+Wants=can0.service
+
+[Service]
+Type=simple
+# 修改为实际运行服务的用户名
+User=cat
+# 确保用户属于dialout组以访问CAN接口
+Group=dialout
+# 修改为项目实际路径
+WorkingDirectory=/home/cat/scripts/rk3588_control_platform
+Environment="PATH=/usr/bin:/usr/local/bin"
+# 说明：可选环境文件，用于配置 main.py 启动参数（推荐在部署机创建 /etc/rk3588-control-platform.env）
+# 文件不存在不会导致服务启动失败
+EnvironmentFile=-/etc/rk3588-control-platform.env
+# 如果使用虚拟环境，取消下面的注释并修改路径
+# Environment="PATH=/path/to/venv/bin:/usr/bin:/usr/local/bin"
+# 如果需要ROS2环境：建议通过环境文件配置 ROS_SETUP，例如：
+# ROS_SETUP=/opt/ros/humble/setup.bash
+# ROS_DOMAIN_ID=0
+
+# CAN 接口建议使用 can0.service 进行管理（本仓库已提供 can0.service）
+# 如果你仍希望使用自定义脚本配置 CAN，可取消下面注释并填写脚本路径：
+# ExecStartPre=/bin/bash /path/to/can_setup.sh
+# 如脚本需要 root 权限，请不要在此处 sudo；推荐把配置逻辑放到 can0.service（root oneshot）
+
+# 使用 python3 运行（推荐）
+# 说明：
+# - 默认使用 RKCP_ARGS 作为 main.py 的启动参数（通过 /etc/rk3588-control-platform.env 配置）
+# - 如需 ROS2 环境，支持在启动时 source ${ROS_SETUP}
+# - 该写法便于在 systemd 下"一键拉起全部服务"（真实CAN + HTTP/WebSocket + ROS2 Bridge）
+ExecStart=/bin/bash -lc '[ -n "${ROS_SETUP}" ] && [ -f "${ROS_SETUP}" ] && source "${ROS_SETUP}"; exec /usr/bin/python3 main.py ${RKCP_ARGS}'
+
+# 或者使用虚拟环境中的python
+# ExecStart=/bin/bash -lc '[ -n "${ROS_SETUP}" ] && [ -f "${ROS_SETUP}" ] && source "${ROS_SETUP}"; exec /path/to/venv/bin/python main.py ${RKCP_ARGS}'
+
+# 重启策略
+Restart=always
+RestartSec=10
+
+# 日志配置
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=rk3588-control-platform
+
+[Install]
+WantedBy=multi-user.target
+

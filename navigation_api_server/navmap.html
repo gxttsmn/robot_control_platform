@@ -1,0 +1,1781 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>卫星地图指点导航系统 | 集成监控平台</title>
+  <!-- 统一技术栈 -->
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  
+  <!-- 统一Tailwind配置 (和电池监控系统保持一致) -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#0F172A', // 深蓝背景
+            secondary: '#1E293B', // 卡片背景
+            accent: '#06B6D4', // 霓虹蓝
+            accentLight: '#22D3EE', // 浅霓虹蓝
+            success: '#10B981', // 绿色
+            warning: '#F59E0B', // 黄色
+            danger: '#EF4444', // 红色
+            dark: '#020617', // 最深蓝
+          },
+          fontFamily: {
+            inter: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          boxShadow: {
+            'neon': '0 0 10px rgba(6, 182, 212, 0.5), 0 0 20px rgba(6, 182, 212, 0.3)',
+            'neon-sm': '0 0 5px rgba(6, 182, 212, 0.4)',
+            'glow': '0 0 15px rgba(6, 182, 212, 0.5)',
+            'glow-sm': '0 0 8px rgba(6, 182, 212, 0.3)',
+          }
+        },
+      },
+      corePlugins: {
+        preflight: true,
+      }
+    }
+  </script>
+  
+  <!-- 统一工具类 (和电池监控系统保持一致) -->
+  <style type="text/tailwindcss">
+    @layer utilities {
+      .content-auto {
+        content-visibility: auto;
+      }
+      .text-shadow-neon {
+        text-shadow: 0 0 8px rgba(6, 182, 212, 0.7);
+      }
+      .bg-grid {
+        background-image: 
+          linear-gradient(rgba(6, 182, 212, 0.1) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(6, 182, 212, 0.1) 1px, transparent 1px);
+        background-size: 20px 20px;
+      }
+      .animate-pulse-slow {
+        animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+      }
+      .scrollbar-hide::-webkit-scrollbar {
+        display: none;
+      }
+      .scrollbar-hide {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+      }
+      .card-hover {
+        transition: all 0.3s ease;
+      }
+      .card-hover:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 10px 25px -5px rgba(6, 182, 212, 0.4), 0 8px 10px -6px rgba(6, 182, 212, 0.2);
+      }
+      .pulse-animation {
+        animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+      }
+      @keyframes pulse {
+        0%, 100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.7;
+        }
+      }
+      .data-transition {
+        transition: all 0.3s ease-out;
+      }
+      /* 地图专用样式 */
+      .map-marker-pin {
+        filter: drop-shadow(0 0 5px rgba(6, 182, 212, 0.8));
+      }
+      .map-path-line {
+        filter: drop-shadow(0 0 3px rgba(6, 182, 212, 0.6));
+      }
+      /* 路径点导航中动画 */
+      .path-marker.navigating {
+        animation: pulse-navigating 2s ease-in-out infinite;
+      }
+      @keyframes pulse-navigating {
+        0%, 100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.7;
+          transform: scale(1.1);
+        }
+      }
+      /* 路径点已完成样式 */
+      .path-marker.completed {
+        opacity: 0.8;
+      }
+      /* 路径点失败样式 */
+      .path-marker.failed {
+        opacity: 0.6;
+      }
+    }
+  </style>
+  
+  <!-- 基础样式重置 -->
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    /* Leaflet地图容器样式适配 */
+    #map {
+      width: 100%;
+      height: 100%;
+      border-radius: 0.75rem;
+      overflow: hidden;
+      border: 1px solid rgba(6, 182, 212, 0.2);
+      box-shadow: 0 0 15px rgba(6, 182, 212, 0.1);
+    }
+    /* 自定义地图标记样式 */
+    .custom-marker {
+      background-color: #06B6D4;
+      border-radius: 50%;
+      border: 2px solid white;
+      box-shadow: 0 0 10px rgba(6, 182, 212, 0.8);
+    }
+    .path-marker {
+      background-color: #F59E0B;
+      border-radius: 50%;
+      border: 2px solid white;
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.8);
+    }
+    /* 加载动画 */
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 4px solid rgba(6, 182, 212, 0.2);
+      border-top: 4px solid #06B6D4;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+  </style>
+</head>
+
+<body class="bg-primary font-inter text-gray-200 min-h-screen bg-grid">
+  <!-- 统一风格顶部导航栏 (和电池监控系统一致) -->
+  <header class="bg-dark/80 backdrop-blur-md border-b border-accent/30 sticky top-0 z-50">
+    <div class="container mx-auto px-4 py-3 flex justify-between items-center">
+      <div class="flex items-center space-x-3">
+        <div class="w-10 h-10 rounded-lg bg-accent flex items-center justify-center shadow-neon pulse-animation">
+          <i class="fa fa-map-marker text-dark text-xl"></i>
+        </div>
+        <h1 class="text-xl md:text-2xl font-bold text-white text-shadow-neon">卫星地图指点导航系统</h1>
+      </div>
+      
+      <div class="flex items-center space-x-6">
+        <div class="flex items-center space-x-2">
+          <span id="connection-status" class="inline-block w-3 h-3 rounded-full bg-danger animate-pulse-slow"></span>
+          <span class="text-sm text-gray-300">未连接</span>
+        </div>
+        <div class="text-sm text-gray-400">
+          <i class="fa fa-navicon mr-1"></i>
+          <span id="nav-status">就绪</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主内容区 (适配统一风格) -->
+  <main class="container mx-auto px-4 py-6">
+    <div class="flex flex-col lg:flex-row gap-6">
+      <!-- 侧边控制面板 (重构为统一风格卡片) -->
+      <aside class="w-full lg:w-80 space-y-4">
+        <!-- 连接配置面板 -->
+        <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg card-hover">
+          <h3 class="text-lg font-semibold text-white mb-4 flex items-center">
+            <i class="fa fa-wifi text-accent mr-2"></i>连接配置
+          </h3>
+          
+          <input type="hidden" id="tianditu-key" value="32db82041dda5fe6742828a4a7e81182">
+          
+          <div class="flex space-x-3 mt-4">
+            <button id="connect-btn" class="flex-1 bg-accent hover:bg-accentLight text-dark font-medium py-2 px-4 rounded-md transition-all shadow-neon-sm hover:shadow-neon">
+              <i class="fa fa-plug mr-1"></i> 连接
+            </button>
+            <button id="disconnect-btn" class="flex-1 bg-secondary hover:bg-secondary/80 text-gray-300 font-medium py-2 px-4 rounded-md transition-all border border-gray-700 disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+              <i class="fa fa-unplug mr-1"></i> 断开
+            </button>
+          </div>
+        </div>
+
+        <!-- 导航控制面板 -->
+        <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg card-hover">
+          <h3 class="text-lg font-semibold text-white mb-4 flex items-center">
+            <i class="fa fa-compass text-accent mr-2"></i>导航控制
+          </h3>
+          
+          <!-- 导航模式选择 -->
+          <div class="mb-4 space-y-2">
+            <label class="flex items-center space-x-2 cursor-pointer">
+              <input type="radio" name="nav-mode" value="single" checked class="accent-accent">
+              <span class="text-gray-200">单点导航</span>
+            </label>
+            <label class="flex items-center space-x-2 cursor-pointer">
+              <input type="radio" name="nav-mode" value="path" class="accent-accent">
+              <span class="text-gray-200">路径规划</span>
+            </label>
+          </div>
+          
+          <button id="start-nav-btn" class="w-full bg-success hover:bg-success/90 text-white font-medium py-2 px-4 rounded-md transition-all mb-3 shadow-glow-sm hover:shadow-glow">
+            <i class="fa fa-play mr-1"></i> 开始导航
+          </button>
+          
+          <div class="flex space-x-2">
+            <button id="cancel-nav-btn" class="flex-1 bg-danger hover:bg-danger/90 text-white font-medium py-2 px-3 rounded-md transition-all disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+              <i class="fa fa-stop mr-1"></i> 取消
+            </button>
+            <button id="clear-markers-btn" class="flex-1 bg-secondary hover:bg-secondary/80 text-gray-300 font-medium py-2 px-3 rounded-md transition-all border border-gray-700">
+              <i class="fa fa-trash mr-1"></i> 清除标记
+            </button>
+          </div>
+        </div>
+
+        <!-- 路径规划面板 -->
+        <div id="path-planning-panel" class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg card-hover hidden">
+          <h3 class="text-lg font-semibold text-white mb-4 flex items-center">
+            <i class="fa fa-road text-accent mr-2"></i>路径规划
+          </h3>
+          
+          <div id="path-points-list" class="bg-dark/60 rounded-lg p-3 max-h-32 overflow-y-auto scrollbar-hide mb-3">
+            <p class="text-gray-400 italic">点击地图添加路径点</p>
+          </div>
+          
+          <div class="flex space-x-2">
+            <button id="clear-path-btn" class="flex-1 bg-secondary hover:bg-secondary/80 text-gray-300 font-medium py-2 px-3 rounded-md transition-all border border-gray-700">
+              <i class="fa fa-eraser mr-1"></i> 清除路径
+            </button>
+            <button id="execute-path-btn" class="flex-1 bg-accent hover:bg-accentLight text-dark font-medium py-2 px-3 rounded-md transition-all shadow-neon-sm hover:shadow-neon disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+              <i class="fa fa-play-circle mr-1"></i> 执行路径
+            </button>
+          </div>
+        </div>
+
+        <!-- 车辆位置信息面板 -->
+        <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg card-hover">
+          <h3 class="text-lg font-semibold text-white mb-4 flex items-center">
+            <i class="fa fa-car text-accent mr-2"></i>车辆位置
+          </h3>
+          
+          <div id="vehicle-info" class="bg-dark/60 rounded-lg p-3">
+            <p class="text-gray-400">等待连接...</p>
+          </div>
+        </div>
+
+        <!-- 目标点信息面板 -->
+        <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg card-hover">
+          <h3 class="text-lg font-semibold text-white mb-4 flex items-center">
+            <i class="fa fa-info-circle text-accent mr-2"></i>目标点信息
+          </h3>
+          
+          <div id="goal-info" class="bg-dark/60 rounded-lg p-3">
+            <p class="text-gray-400">等待设置目标点...</p>
+          </div>
+        </div>
+
+        <!-- 调试日志面板 -->
+        <div class="bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg card-hover">
+          <div class="flex justify-between items-center mb-4">
+            <h3 class="text-lg font-semibold text-white flex items-center">
+              <i class="fa fa-terminal text-accent mr-2"></i>调试信息
+            </h3>
+            <button id="clear-debug-btn" class="text-xs text-gray-400 hover:text-accent transition-colors">
+              <i class="fa fa-trash-o mr-1"></i> 清空
+            </button>
+          </div>
+          
+          <div id="debug-log" class="bg-dark/60 rounded-lg p-3 max-h-40 overflow-y-auto scrollbar-hide text-sm">
+            <p class="text-gray-400">系统就绪，等待连接...</p>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 地图容器 (重构为统一风格) -->
+      <div class="flex-1 bg-secondary/80 backdrop-blur-sm rounded-xl p-5 border border-accent/20 shadow-lg">
+        <h3 class="text-lg font-semibold text-white mb-4 flex items-center">
+          <i class="fa fa-globe text-accent mr-2"></i>卫星地图
+        </h3>
+        
+        <div class="relative w-full h-[70vh]">
+          <div id="map" class="w-full h-full"></div>
+          <!-- 加载遮罩 (统一风格) -->
+          <div id="loading-overlay" class="absolute inset-0 bg-dark/80 backdrop-blur-sm flex flex-col items-center justify-center z-10">
+            <div class="spinner mb-4"></div>
+            <p class="text-gray-200">正在加载地图...</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 统一风格页脚 (和电池监控系统一致) -->
+  <footer class="bg-dark/80 backdrop-blur-md border-t border-accent/30 mt-10 py-4">
+    <div class="container mx-auto px-4 text-center text-gray-500 text-sm">
+      <p>集成监控平台 v1.0.0 | 卫星地图指点导航系统 | 天地图API</p>
+      <p class="mt-1">实时导航 · 路径规划 · 精准定位 · 安全可靠</p>
+    </div>
+  </footer>
+
+  <!-- 统一通知弹窗 (和电池监控系统一致) -->
+  <div id="notification" class="fixed bottom-4 right-4 px-4 py-3 rounded-lg bg-dark/90 backdrop-blur-md border border-accent/30 shadow-neon transform translate-y-20 opacity-0 transition-all duration-300 z-50 flex items-center">
+    <i id="notification-icon" class="fa fa-info-circle text-accent mr-2"></i>
+    <span id="notification-text">操作成功</span>
+  </div>
+
+  <!-- 依赖脚本 -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  
+  <!-- 核心业务逻辑 (保留所有功能，适配新UI) -->
+  <script>
+    // Global variables
+    let map = null;
+    let goalMarker = null;
+    let isConnected = false;
+
+    // Vehicle position variables
+    let vehicleMarker = null;           // 车辆标记
+    let vehiclePosition = null;         // 当前车辆位置 {lat, lon, alt, status}
+    let positionUpdateInterval = null;  // 位置更新定时器
+    let isNavigating = false;           // 是否正在导航
+    let hasInitializedVehiclePosition = false;  // 是否已初始化车辆位置（用于首次定位）
+
+    // Path planning variables
+    let navigationMode = 'single'; // 'single' or 'path'
+    let pathPoints = []; // Array of {lat, lon, marker, id}
+    let pathLine = null; // Leaflet polyline for path visualization
+    let pathPointCounter = 0;
+    
+    // Path navigation state (simplified state management)
+    let currentPathPointIndex = -1;  // 当前正在导航的点索引 (-1表示未开始)
+    let failedPathPoints = [];       // 失败的点索引数组
+    let completedPathPoints = [];    // 已完成（成功到达）的点索引数组
+    let isPathNavigating = false;    // 是否正在执行路径导航
+    
+    // Vehicle track variables (轨迹记录)
+    let vehicleTrack = [];           // 轨迹点数组 [{lat, lon, timestamp}, ...]
+    let trackPolyline = null;        // 轨迹线对象 (Leaflet polyline)
+    let lastTrackUpdateTime = 0;      // 上次轨迹更新时间
+
+    // Configuration
+    const DEFAULT_INITIAL_LAT = 34.2606;  // 陕西省西安市钟楼
+    const DEFAULT_INITIAL_LON = 108.9426;
+    const DEFAULT_ZOOM = 18;
+    const POSITION_UPDATE_INTERVAL = 1000; // 位置更新间隔（毫秒）
+    
+    // Path navigation configuration
+    const PATH_NAVIGATION_CONFIG = {
+      arrivalThreshold: 3.0,        // 到达阈值（米），默认3米
+      checkInterval: 1000,           // 检查间隔（毫秒），默认1秒
+      timeoutPerPoint: 300000,      // 每个点超时时间（毫秒），默认5分钟
+      maxRetries: 1,                // 失败重试次数，默认1次
+      trackUpdateThreshold: 0.5,    // 轨迹更新阈值（米），默认0.5米（避免轨迹点过密）
+    };
+
+    // API 配置
+    let apiBaseUrl = '';
+
+    /**
+     * Initialize application
+     */
+    document.addEventListener('DOMContentLoaded', function () {
+      initializeUI();
+      loadSavedConfig();
+    });
+
+    /**
+     * Initialize UI event listeners
+     */
+    function initializeUI() {
+      // Connection buttons
+      document.getElementById('connect-btn').addEventListener('click', connectToRobot);
+      document.getElementById('disconnect-btn').addEventListener('click', disconnectFromRobot);
+
+      // Control buttons
+      document.getElementById('start-nav-btn').addEventListener('click', startNavigation);
+      document.getElementById('cancel-nav-btn').addEventListener('click', cancelNavigation);
+      document.getElementById('clear-markers-btn').addEventListener('click', clearMarkers);
+      document.getElementById('clear-debug-btn').addEventListener('click', clearDebugLog);
+
+      // Path planning buttons
+      document.getElementById('clear-path-btn').addEventListener('click', clearPath);
+      document.getElementById('execute-path-btn').addEventListener('click', executePath);
+
+      // Navigation mode selector
+      const modeRadios = document.querySelectorAll('input[name="nav-mode"]');
+      modeRadios.forEach(radio => {
+        radio.addEventListener('change', function () {
+          navigationMode = this.value;
+          updateNavigationMode();
+        });
+      });
+
+      // 初始化地图（页面加载完成后）
+      window.addEventListener('load', function () {
+        initializeMap();
+      });
+    }
+
+    /**
+     * Load saved configuration from localStorage
+     */
+    function loadSavedConfig() {
+      // 保留配置加载逻辑（隐藏的配置项）
+      const savedIP = localStorage.getItem('robotIP');
+      const savedPort = localStorage.getItem('robotPort');
+      const savedUseProxy = localStorage.getItem('useProxy');
+      const savedProxyPath = localStorage.getItem('proxyPath');
+
+      // 配置项已隐藏，仅保留存储逻辑
+      if (savedIP) localStorage.setItem('robotIP', savedIP);
+      if (savedPort) localStorage.setItem('robotPort', savedPort);
+      if (savedUseProxy) localStorage.setItem('useProxy', savedUseProxy);
+      if (savedProxyPath) localStorage.setItem('proxyPath', savedProxyPath);
+    }
+
+    /**
+     * Connect to robot via HTTP API
+     */
+    async function connectToRobot() {
+      updateConnectionStatus('connecting', '连接中...');
+      addDebugLog(`正在连接到服务器...`, 'info');
+
+      try {
+        // 检查 HTTP 服务器健康状态
+        const isHealthy = await checkHTTPHealth();
+
+        if (isHealthy) {
+          updateConnectionStatus('connected', '已连接');
+          isConnected = true;
+          updateUIState(true);
+          addDebugLog('✅ HTTP 连接成功', 'success');
+          showNotification('连接成功', 'success');
+          
+          // 连接成功后获取车辆位置
+          await fetchVehiclePosition();
+          
+          // 连接成功后立即开始位置更新轮询（不等待导航开始）
+          startPositionUpdate();
+        } else {
+          updateConnectionStatus('error', '连接失败');
+          isConnected = false;
+          showError('无法连接到 HTTP 服务器，请检查服务器是否运行');
+          addDebugLog('❌ HTTP 连接失败', 'error');
+        }
+      } catch (error) {
+        updateConnectionStatus('error', '连接错误');
+        isConnected = false;
+        showError(`连接失败: ${error.message}`);
+        addDebugLog(`❌ 连接错误: ${error.message}`, 'error');
+      }
+    }
+
+    /**
+     * Disconnect from robot
+     */
+    function disconnectFromRobot() {
+      // 停止位置更新轮询
+      stopPositionUpdate();
+      
+      // 停止路径导航
+      isPathNavigating = false;
+      currentPathPointIndex = -1;
+      
+      isConnected = false;
+      apiBaseUrl = '';
+      updateConnectionStatus('disconnected', '未连接');
+      updateUIState(false);
+      
+      // 清除车辆标记
+      if (vehicleMarker) {
+        map.removeLayer(vehicleMarker);
+        vehicleMarker = null;
+      }
+      vehiclePosition = null;
+      hasInitializedVehiclePosition = false;  // 重置初始化标志
+      updateVehicleInfo(null);
+      
+      // 注意：不断除轨迹，保留历史记录
+      // 如果需要清除轨迹，可以调用 clearPath() 或添加清除轨迹按钮
+      
+      addDebugLog('已断开连接', 'info');
+      showNotification('已断开连接', 'info');
+    }
+
+    /**
+     * Check HTTP server health
+     */
+    async function checkHTTPHealth() {
+      try {
+        const response = await fetch(`/tiandituapi/health`, {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+          }
+        });
+
+        if (!response.ok) {
+          return false;
+        }
+
+        const result = await response.json();
+        return result.status === 'ok';
+      } catch (error) {
+        console.error('Health check failed:', error);
+        return false;
+      }
+    }
+
+    /**
+     * Publish GPS goal via HTTP API
+     */
+    async function publishGPSGoal(lat, lon, alt = 0.0) {
+      // 坐标验证
+      if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+        showError('坐标值超出有效范围');
+        return false;
+      }
+
+      const requestData = {
+        latitude: lat,
+        longitude: lon,
+        altitude: alt
+      };
+
+      try {
+        addDebugLog(`发送 GPS 目标: (${lat.toFixed(6)}, ${lon.toFixed(6)})`, 'info');
+        addDebugLog(`请求 URL: /tiandituapi/api/gps_goal`, 'info');
+
+        const response = await fetch(`/tiandituapi/api/gps_goal`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(requestData)
+        });
+
+        const result = await response.json();
+
+        if (response.ok && result.success) {
+          addDebugLog(`✅ GPS 目标已成功发送: ${result.message}`, 'success');
+          showNotification('导航目标已发送', 'success');
+          return true;
+        } else {
+          const errorMsg = result.error || '未知错误';
+          addDebugLog(`❌ 发送失败: ${errorMsg}`, 'error');
+          showError(`发送失败: ${errorMsg}`);
+          return false;
+        }
+      } catch (error) {
+        const errorMsg = error.message || '网络错误';
+        addDebugLog(`❌ HTTP 请求失败: ${errorMsg}`, 'error');
+
+        // 网络错误提示
+        if (error.message.includes('Failed to fetch') || error.message.includes('NetworkError')) {
+          showError(`网络连接失败，请检查：\n1. HTTP 服务器是否运行\n2. 网络是否通畅`);
+        } else {
+          showError(`连接失败: ${errorMsg}`);
+        }
+        return false;
+      }
+    }
+
+    /**
+     * Calculate distance between two GPS coordinates (Haversine formula)
+     * 计算两点间距离（米）
+     */
+    function calculateDistance(lat1, lon1, lat2, lon2) {
+      const R = 6371000; // 地球半径（米）
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = 
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return R * c;
+    }
+
+    /**
+     * Update vehicle track (轨迹更新)
+     * 在位置更新时调用，记录车辆轨迹
+     */
+    function updateVehicleTrack(lat, lon) {
+      if (!lat || !lon || isNaN(lat) || isNaN(lon)) {
+        return;
+      }
+
+      const now = Date.now();
+      
+      // 检查是否需要更新轨迹（避免轨迹点过密）
+      if (vehicleTrack.length > 0) {
+        const lastPoint = vehicleTrack[vehicleTrack.length - 1];
+        const distance = calculateDistance(lastPoint.lat, lastPoint.lon, lat, lon);
+        
+        // 如果距离小于阈值，不添加新点（避免轨迹点过密）
+        if (distance < PATH_NAVIGATION_CONFIG.trackUpdateThreshold) {
+          return;
+        }
+      }
+
+      // 添加新的轨迹点
+      vehicleTrack.push({
+        lat: lat,
+        lon: lon,
+        timestamp: now
+      });
+
+      // 更新轨迹线显示
+      updateTrackPolyline();
+      
+      lastTrackUpdateTime = now;
+    }
+
+    /**
+     * Update track polyline on map (更新轨迹线显示)
+     */
+    function updateTrackPolyline() {
+      if (!map || vehicleTrack.length < 2) {
+        return;
+      }
+
+      // 移除旧的轨迹线
+      if (trackPolyline) {
+        map.removeLayer(trackPolyline);
+      }
+
+      // 创建新的轨迹线
+      const latlngs = vehicleTrack.map(point => [point.lat, point.lon]);
+      trackPolyline = L.polyline(latlngs, {
+        color: '#10B981', // 绿色 - 已完成路径
+        weight: 3,
+        opacity: 0.8,
+        className: 'map-path-line'
+      }).addTo(map);
+    }
+
+    /**
+     * Check if vehicle has arrived at path point (检查是否到达路径点)
+     * 通过轨迹判断是否到达目标点
+     */
+    function checkPathPointArrival(targetPoint) {
+      if (!targetPoint || !targetPoint.lat || !targetPoint.lon || vehicleTrack.length === 0) {
+        return false;
+      }
+
+      const threshold = PATH_NAVIGATION_CONFIG.arrivalThreshold; // 3米
+      
+      // 检查轨迹中是否有接近目标点的点
+      // 优先检查最近的轨迹点（提高性能），如果轨迹点较少则检查所有点
+      const checkCount = Math.min(vehicleTrack.length, 20); // 最多检查最近20个点
+      const recentTrackPoints = vehicleTrack.slice(-checkCount);
+      
+      for (const trackPoint of recentTrackPoints) {
+        if (!trackPoint.lat || !trackPoint.lon) {
+          continue;
+        }
+        
+        const distance = calculateDistance(
+          trackPoint.lat, trackPoint.lon,
+          targetPoint.lat, targetPoint.lon
+        );
+        
+        if (distance <= threshold) {
+          return true;
+        }
+      }
+      
+      return false;
+    }
+
+    /**
+     * Wait for vehicle to arrive at target point (等待车辆到达目标点)
+     */
+    async function waitForVehicleArrival(targetPoint, timeout = null) {
+      const timeoutMs = timeout || PATH_NAVIGATION_CONFIG.timeoutPerPoint;
+      const startTime = Date.now();
+      const checkInterval = PATH_NAVIGATION_CONFIG.checkInterval;
+      
+      return new Promise((resolve) => {
+        // 立即检查一次（可能已经到达）
+        if (checkPathPointArrival(targetPoint)) {
+          resolve({ arrived: true, reason: 'arrived' });
+          return;
+        }
+
+        // 如果导航已取消，立即返回
+        if (!isPathNavigating) {
+          resolve({ arrived: false, reason: 'cancelled' });
+          return;
+        }
+        
+        const checkIntervalId = setInterval(() => {
+          // 检查导航是否已取消
+          if (!isPathNavigating) {
+            clearInterval(checkIntervalId);
+            resolve({ arrived: false, reason: 'cancelled' });
+            return;
+          }
+
+          // 检查是否超时
+          if (Date.now() - startTime > timeoutMs) {
+            clearInterval(checkIntervalId);
+            resolve({ arrived: false, reason: 'timeout' });
+            return;
+          }
+
+          // 检查是否到达
+          if (checkPathPointArrival(targetPoint)) {
+            clearInterval(checkIntervalId);
+            resolve({ arrived: true, reason: 'arrived' });
+            return;
+          }
+        }, checkInterval);
+      });
+    }
+
+    /**
+     * Update path point marker style (更新路径点标记样式)
+     */
+    function updatePathPointMarker(index, status) {
+      if (index < 0 || index >= pathPoints.length) {
+        return;
+      }
+
+      const point = pathPoints[index];
+      if (!point.marker) {
+        return;
+      }
+
+      let iconColor = '#F59E0B'; // 黄色 - 等待中
+      let iconClass = 'path-marker';
+      
+      if (status === 'navigating') {
+        iconColor = '#06B6D4'; // 蓝色 - 导航中
+        iconClass = 'path-marker navigating';
+      } else if (status === 'completed') {
+        iconColor = '#10B981'; // 绿色 - 已完成
+        iconClass = 'path-marker completed';
+      } else if (status === 'failed') {
+        iconColor = '#EF4444'; // 红色 - 失败
+        iconClass = 'path-marker failed';
+      }
+
+      // 创建新图标
+      const pathIcon = L.divIcon({
+        className: iconClass,
+        html: `<span class="text-white text-xs font-bold flex items-center justify-center w-5 h-5" style="background: ${iconColor}; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 8px ${iconColor}80;">${point.id}</span>`,
+        iconSize: [20, 20],
+        iconAnchor: [10, 10],
+        popupAnchor: [0, -10]
+      });
+
+      point.marker.setIcon(pathIcon);
+    }
+
+    /**
+     * Update path navigation progress (更新路径导航进度)
+     */
+    function updatePathNavigationProgress() {
+      if (!isPathNavigating || pathPoints.length === 0) {
+        return;
+      }
+
+      const completedCount = currentPathPointIndex;
+      const totalCount = pathPoints.length;
+      const progress = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+      
+      // 更新路径点列表显示
+      updatePathPointsList();
+      
+      // 可以在这里添加进度条更新（如果需要）
+      if (currentPathPointIndex >= 0 && currentPathPointIndex < pathPoints.length) {
+        addDebugLog(`路径导航进度: ${completedCount}/${totalCount} (${progress}%) - 当前目标: 点 ${currentPathPointIndex + 1}`, 'info');
+      }
+    }
+
+    /**
+     * Cancel navigation
+     */
+    async function cancelNavigation() {
+      if (!isConnected) {
+        return;
+      }
+
+      try {
+        const response = await fetch(`/tiandituapi/api/cancel_nav`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          }
+        });
+
+        const result = await response.json();
+
+        if (result.success) {
+          addDebugLog('取消导航请求已发送', 'info');
+          showNotification('导航已取消', 'info');
+        }
+      } catch (error) {
+        addDebugLog(`取消导航失败: ${error.message}`, 'error');
+      }
+
+      // 停止路径导航
+      isPathNavigating = false;
+      currentPathPointIndex = -1;
+      // 注意：不重置 completedPathPoints 和 failedPathPoints，保留状态用于显示
+      
+      // 停止位置更新轮询
+      stopPositionUpdate();
+      document.getElementById('cancel-nav-btn').disabled = true;
+    }
+
+    /**
+     * Initialize map (适配统一风格)
+     */
+    function initializeMap() {
+      // 获取天地图 API Key
+      const tiandituKey = document.getElementById('tianditu-key').value || '32db82041dda5fe6742828a4a7e81182';
+
+      // 创建地图 (适配深色风格)
+      map = L.map('map', {
+        center: [DEFAULT_INITIAL_LAT, DEFAULT_INITIAL_LON],
+        zoom: DEFAULT_ZOOM,
+        zoomControl: true,
+        attributionControl: true
+      });
+
+      // 添加天地图卫星图层
+      const tiandituSatellite = L.tileLayer(
+        `https://t{s}.tianditu.gov.cn/DataServer?T=img_w&x={x}&y={y}&l={z}&tk=${tiandituKey}`,
+        {
+          subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'],
+          attribution: '&copy; 国家基础地理信息中心',
+          maxZoom: 18,
+          tileSize: 256,
+          zoomOffset: 0
+        }
+      );
+
+      tiandituSatellite.addTo(map);
+
+      // 地图点击事件
+      map.on('click', onMapClick);
+
+      // 隐藏加载提示
+      document.getElementById('loading-overlay').style.display = 'none';
+
+      addDebugLog('地图初始化完成', 'success');
+    }
+
+    /**
+     * Handle map click event (适配统一风格标记)
+     */
+    function onMapClick(e) {
+      const lat = e.latlng.lat;
+      const lon = e.latlng.lng;
+
+      if (navigationMode === 'single') {
+        // 单点导航模式 (统一风格标记)
+        if (goalMarker) {
+          map.removeLayer(goalMarker);
+        }
+
+        // 自定义霓虹风格标记
+        const goalIcon = L.divIcon({
+          className: 'custom-marker map-marker-pin',
+          html: '<i class="fa fa-map-marker text-white text-xs flex items-center justify-center w-6 h-6"></i>',
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+          popupAnchor: [0, -15]
+        });
+
+        goalMarker = L.marker([lat, lon], { icon: goalIcon }).addTo(map);
+        goalMarker.bindPopup(`
+          <div class="bg-dark/90 text-white p-2 rounded-md border border-accent/30 shadow-neon-sm">
+            <b class="text-accent">导航目标点</b><br>
+            纬度: ${lat.toFixed(6)}<br>
+            经度: ${lon.toFixed(6)}
+          </div>
+        `).openPopup();
+
+        updateGoalInfo(lat, lon);
+        addDebugLog(`设置导航目标: (${lat.toFixed(6)}, ${lon.toFixed(6)})`, 'info');
+
+      } else {
+        // 路径规划模式 (统一风格标记)
+        addPathPoint(lat, lon);
+      }
+    }
+
+    /**
+     * Start navigation
+     */
+    function startNavigation() {
+      // 连接状态检查
+      if (!isConnected) {
+        showError('请先连接到服务器\n\n请点击"连接"按钮建立连接');
+        addDebugLog('❌ 未连接：请先点击"连接"按钮', 'error');
+        return;
+      }
+
+      if (navigationMode === 'single') {
+        if (!goalMarker) {
+          showError('请先在地图上设置目标点');
+          return;
+        }
+
+        const latlng = goalMarker.getLatLng();
+        addDebugLog(`开始导航至目标点: (${latlng.lat.toFixed(6)}, ${latlng.lng.toFixed(6)})`, 'info');
+        publishGPSGoal(latlng.lat, latlng.lng);
+        document.getElementById('cancel-nav-btn').disabled = false;
+        
+        // 开始位置更新轮询
+        startPositionUpdate();
+      } else {
+        if (pathPoints.length < 2) {
+          showError('路径至少需要2个点');
+          return;
+        }
+        
+        // 开始位置更新轮询（如果未启动）
+        if (!positionUpdateInterval) {
+          startPositionUpdate();
+        }
+        
+        // 执行路径导航
+        executePath();
+      }
+    }
+
+    /**
+     * Add path point (适配统一风格)
+     */
+    function addPathPoint(lat, lon) {
+      const pointId = ++pathPointCounter;
+      
+      // 自定义路径点标记
+      const pathIcon = L.divIcon({
+        className: 'path-marker map-marker-pin',
+        html: `<span class="text-white text-xs font-bold flex items-center justify-center w-5 h-5">${pointId}</span>`,
+        iconSize: [20, 20],
+        iconAnchor: [10, 10],
+        popupAnchor: [0, -10]
+      });
+
+      const marker = L.marker([lat, lon], { icon: pathIcon }).addTo(map);
+      marker.bindPopup(`
+        <div class="bg-dark/90 text-white p-2 rounded-md border border-warning/30 shadow-neon-sm">
+          路径点 ${pointId}: (${lat.toFixed(6)}, ${lon.toFixed(6)})
+        </div>
+      `);
+
+      pathPoints.push({ lat, lon, marker, id: pointId });
+
+      // 更新路径线 (统一风格)
+      updatePathLine();
+      updatePathPointsList();
+
+      document.getElementById('execute-path-btn').disabled = pathPoints.length < 2;
+      addDebugLog(`添加路径点 ${pointId}: (${lat.toFixed(6)}, ${lon.toFixed(6)})`, 'info');
+    }
+
+    /**
+     * Update path line (适配统一风格)
+     */
+    function updatePathLine() {
+      if (pathLine) {
+        map.removeLayer(pathLine);
+      }
+
+      if (pathPoints.length >= 2) {
+        const latlngs = pathPoints.map(p => [p.lat, p.lon]);
+        pathLine = L.polyline(latlngs, {
+          color: '#06B6D4', // 统一霓虹蓝
+          weight: 3,
+          opacity: 0.8,
+          dashArray: '5, 5',
+          className: 'map-path-line'
+        }).addTo(map);
+      }
+    }
+
+    /**
+     * Update path points list (适配统一风格，包含状态显示)
+     */
+    function updatePathPointsList() {
+      const list = document.getElementById('path-points-list');
+      if (pathPoints.length === 0) {
+        list.innerHTML = '<p class="text-gray-400 italic">点击地图添加路径点</p>';
+      } else {
+        list.innerHTML = pathPoints.map((p, i) => {
+          // 确定状态
+          let statusIcon = 'fa-circle-o text-warning'; // 等待中
+          let statusText = '等待中';
+          let statusColor = 'text-warning';
+          
+          if (i === currentPathPointIndex && isPathNavigating) {
+            statusIcon = 'fa-spinner fa-spin text-accent'; // 导航中
+            statusText = '导航中';
+            statusColor = 'text-accent';
+          } else if (completedPathPoints.includes(i)) {
+            statusIcon = 'fa-check-circle text-success'; // 已完成
+            statusText = '已完成';
+            statusColor = 'text-success';
+          } else if (failedPathPoints.includes(i)) {
+            statusIcon = 'fa-times-circle text-danger'; // 失败
+            statusText = '失败';
+            statusColor = 'text-danger';
+          }
+          
+          return `
+            <div class="flex justify-between items-center py-1 border-b border-gray-700/50">
+              <span class="text-gray-200">${i + 1}. (${p.lat.toFixed(6)}, ${p.lon.toFixed(6)})</span>
+              <div class="flex items-center space-x-2">
+                <span class="text-xs ${statusColor}">${statusText}</span>
+                <i class="fa ${statusIcon} text-xs"></i>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    /**
+     * Execute path navigation with intelligent waiting
+     * 执行路径导航（智能等待机制：等待车辆到达后再发送下一个点）
+     */
+    async function executePath() {
+      if (pathPoints.length < 2) {
+        showError('路径至少需要2个点');
+        return;
+      }
+
+      // 检查是否已经在导航中
+      if (isPathNavigating) {
+        showError('路径导航正在进行中，请先取消当前导航');
+        return;
+      }
+
+      // 初始化路径导航状态
+      isPathNavigating = true;
+      currentPathPointIndex = 0;
+      failedPathPoints = [];
+      completedPathPoints = [];
+      
+      // 确保位置更新已启动
+      if (!positionUpdateInterval) {
+        startPositionUpdate();
+      }
+
+      addDebugLog(`开始路径导航: 共 ${pathPoints.length} 个点`, 'info');
+      showNotification('路径导航已启动', 'success');
+      document.getElementById('cancel-nav-btn').disabled = false;
+
+      // 按顺序处理每个路径点
+      for (let i = 0; i < pathPoints.length; i++) {
+        // 检查是否已取消
+        if (!isPathNavigating) {
+          addDebugLog('路径导航已取消', 'info');
+          break;
+        }
+
+        const point = pathPoints[i];
+        currentPathPointIndex = i;
+
+        // 更新当前点标记为导航中
+        updatePathPointMarker(i, 'navigating');
+        updatePathNavigationProgress();
+
+        addDebugLog(`导航到路径点 ${i + 1}/${pathPoints.length}: (${point.lat.toFixed(6)}, ${point.lon.toFixed(6)})`, 'info');
+
+        // 发送GPS目标点
+        let success = await publishGPSGoal(point.lat, point.lon);
+
+        if (!success) {
+          // 发送失败，标记为失败
+          failedPathPoints.push(i);
+          updatePathPointMarker(i, 'failed');
+          addDebugLog(`路径点 ${i + 1} 发送失败`, 'error');
+          
+          // 询问是否继续（简化处理：自动跳过）
+          const shouldContinue = true; // 可以改为用户确认
+          if (!shouldContinue) {
+            isPathNavigating = false;
+            showError(`路径点 ${i + 1} 发送失败，导航已停止`);
+            break;
+          }
+          continue; // 跳过当前点，继续下一个
+        }
+
+        // 等待车辆到达目标点
+        addDebugLog(`等待车辆到达路径点 ${i + 1}...`, 'info');
+        const arrivalResult = await waitForVehicleArrival(point);
+
+        if (arrivalResult.arrived) {
+          // 到达成功
+          completedPathPoints.push(i);
+          updatePathPointMarker(i, 'completed');
+          addDebugLog(`✅ 已到达路径点 ${i + 1}`, 'success');
+          
+          // 短暂延迟，确保轨迹更新
+          await new Promise(resolve => setTimeout(resolve, 500));
+        } else {
+          // 超时或其他原因未到达
+          if (arrivalResult.reason === 'timeout') {
+            addDebugLog(`⏱️ 路径点 ${i + 1} 超时未到达`, 'warning');
+            // 询问是否跳过（简化处理：自动跳过）
+            const shouldSkip = true; // 可以改为用户确认
+            if (shouldSkip) {
+              updatePathPointMarker(i, 'failed');
+              failedPathPoints.push(i);
+              addDebugLog(`跳过路径点 ${i + 1}，继续下一个`, 'info');
+            } else {
+              isPathNavigating = false;
+              showError(`路径点 ${i + 1} 超时未到达，导航已停止`);
+              break;
+            }
+          } else if (arrivalResult.reason === 'cancelled') {
+            // 导航已取消
+            addDebugLog(`路径点 ${i + 1} 导航已取消`, 'info');
+            break;
+          }
+        }
+      }
+
+      // 路径导航完成
+      isPathNavigating = false;
+      currentPathPointIndex = -1;
+
+      const successCount = completedPathPoints.length;
+      if (successCount === pathPoints.length) {
+        addDebugLog(`✅ 路径导航完成: 所有 ${pathPoints.length} 个点已成功到达`, 'success');
+        showNotification(`路径导航完成: 所有点已到达`, 'success');
+      } else {
+        addDebugLog(`路径导航完成: ${successCount}/${pathPoints.length} 个点成功，${failedPathPoints.length} 个点失败`, 'warning');
+        showNotification(`路径导航完成: ${successCount}/${pathPoints.length} 个点成功`, 'warning');
+      }
+
+      document.getElementById('cancel-nav-btn').disabled = true;
+    }
+
+    /**
+     * Clear path (清除路径，包含轨迹)
+     */
+    function clearPath() {
+      // 停止路径导航
+      isPathNavigating = false;
+      currentPathPointIndex = -1;
+      failedPathPoints = [];
+      completedPathPoints = [];
+
+      // 清除路径点标记
+      pathPoints.forEach(point => {
+        if (point.marker) {
+          map.removeLayer(point.marker);
+        }
+      });
+
+      // 清除路径线
+      if (pathLine) {
+        map.removeLayer(pathLine);
+        pathLine = null;
+      }
+
+      // 清除轨迹线
+      if (trackPolyline) {
+        map.removeLayer(trackPolyline);
+        trackPolyline = null;
+      }
+
+      // 清除轨迹数据
+      vehicleTrack = [];
+      lastTrackUpdateTime = 0;
+
+      pathPoints = [];
+      pathPointCounter = 0;
+
+      updatePathPointsList();
+      document.getElementById('execute-path-btn').disabled = true;
+      addDebugLog('已清除所有路径点和轨迹', 'info');
+      showNotification('路径已清除', 'info');
+    }
+
+    /**
+     * Clear markers
+     * 清除用户设置的导航标记（目标点和路径点）
+     * 注意：不清除车辆位置标记，因为它是实时数据，不是用户设置的导航标记
+     */
+    function clearMarkers() {
+      if (goalMarker) {
+        map.removeLayer(goalMarker);
+        goalMarker = null;
+      }
+
+      clearPath();
+      updateGoalInfo(null, null);
+      
+      // 车辆位置标记不清除，因为：
+      // 1. 车辆位置是实时数据，不是用户设置的导航标记
+      // 2. 清除后需要重新连接才能显示，影响用户体验
+      // 3. 如果用户需要清除车辆标记，可以通过"断开连接"来实现
+      
+      addDebugLog('已清除所有导航标记（车辆位置标记保留）', 'info');
+      showNotification('导航标记已清除', 'info');
+    }
+
+    /**
+     * Update navigation mode
+     */
+    function updateNavigationMode() {
+      const pathPanel = document.getElementById('path-planning-panel');
+      if (navigationMode === 'path') {
+        pathPanel.classList.remove('hidden');
+      } else {
+        pathPanel.classList.add('hidden');
+        clearPath();
+      }
+    }
+
+    /**
+     * Update goal info (适配统一风格)
+     */
+    function updateGoalInfo(lat, lon) {
+      const infoDiv = document.getElementById('goal-info');
+      if (lat !== null && lon !== null) {
+        infoDiv.innerHTML = `
+          <div class="space-y-2">
+            <div class="flex justify-between">
+              <span class="text-gray-400">纬度:</span>
+              <span class="text-accent font-medium">${lat.toFixed(6)}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gray-400">经度:</span>
+              <span class="text-accent font-medium">${lon.toFixed(6)}</span>
+            </div>
+          </div>
+        `;
+      } else {
+        infoDiv.innerHTML = '<p class="text-gray-400">等待设置目标点...</p>';
+      }
+    }
+
+    /**
+     * Update connection status (适配统一风格)
+     */
+    function updateConnectionStatus(status, text) {
+      const statusDot = document.querySelector('#connection-status');
+      const statusText = document.querySelector('#connection-status + span');
+
+      // 更新状态点样式
+      switch(status) {
+        case 'connected':
+          statusDot.className = 'inline-block w-3 h-3 rounded-full bg-success animate-pulse-slow';
+          break;
+        case 'connecting':
+          statusDot.className = 'inline-block w-3 h-3 rounded-full bg-warning animate-pulse-slow';
+          break;
+        case 'error':
+        case 'disconnected':
+          statusDot.className = 'inline-block w-3 h-3 rounded-full bg-danger animate-pulse-slow';
+          break;
+      }
+
+      statusText.textContent = text;
+      document.getElementById('nav-status').textContent = status === 'connected' ? '导航就绪' : '就绪';
+    }
+
+    /**
+     * Update UI state
+     */
+    function updateUIState(connected) {
+      document.getElementById('connect-btn').disabled = connected;
+      document.getElementById('disconnect-btn').disabled = !connected;
+      document.getElementById('start-nav-btn').disabled = !connected;
+    }
+
+    /**
+     * Add debug log (适配统一风格)
+     */
+    function addDebugLog(message, type = 'info') {
+      const logDiv = document.getElementById('debug-log');
+      const timestamp = new Date().toLocaleTimeString();
+      const logEntry = document.createElement('div');
+      
+      // 统一日志样式
+      let icon = 'fa-info-circle text-accent';
+      let textColor = 'text-gray-300';
+      
+      switch(type) {
+        case 'success':
+          icon = 'fa-check-circle text-success';
+          textColor = 'text-gray-200';
+          break;
+        case 'error':
+          icon = 'fa-exclamation-circle text-danger';
+          textColor = 'text-gray-200';
+          break;
+        case 'warning':
+          icon = 'fa-exclamation-triangle text-warning';
+          textColor = 'text-gray-200';
+          break;
+      }
+      
+      logEntry.className = `flex items-start py-1 border-b border-gray-700/30 ${textColor}`;
+      logEntry.innerHTML = `
+        <i class="fa ${icon} mt-0.5 mr-2"></i>
+        <div>
+          <span class="text-accent/70 text-xs">[${timestamp}]</span>
+          <span class="ml-1">${message}</span>
+        </div>
+      `;
+
+      logDiv.insertBefore(logEntry, logDiv.firstChild);
+
+      // 限制日志数量
+      while (logDiv.children.length > 20) {
+        logDiv.removeChild(logDiv.lastChild);
+      }
+    }
+
+    /**
+     * Clear debug log
+     */
+    function clearDebugLog() {
+      document.getElementById('debug-log').innerHTML = '<p class="text-gray-400">日志已清除</p>';
+      addDebugLog('日志已清空', 'info');
+    }
+
+    /**
+     * Show error message (适配统一风格弹窗)
+     */
+    function showError(message) {
+      // 统一错误提示风格
+      alert(`⚠️ 错误\n\n${message}`);
+      addDebugLog(`错误: ${message}`, 'error');
+    }
+
+    /**
+     * 统一通知提示 (和电池监控系统一致)
+     */
+    function showNotification(message, type = 'info') {
+      const notification = document.getElementById('notification');
+      const notificationText = document.getElementById('notification-text');
+      const notificationIcon = document.getElementById('notification-icon');
+      
+      notificationText.textContent = message;
+      
+      switch(type) {
+        case 'success':
+          notificationIcon.className = 'fa fa-check-circle text-success mr-2';
+          break;
+        case 'error':
+          notificationIcon.className = 'fa fa-exclamation-circle text-danger mr-2';
+          break;
+        case 'warning':
+          notificationIcon.className = 'fa fa-exclamation-triangle text-warning mr-2';
+          break;
+        default:
+          notificationIcon.className = 'fa fa-info-circle text-accent mr-2';
+      }
+      
+      notification.classList.remove('translate-y-20', 'opacity-0');
+      notification.classList.add('translate-y-0', 'opacity-100');
+      
+      setTimeout(() => {
+        notification.classList.remove('translate-y-0', 'opacity-100');
+        notification.classList.add('translate-y-20', 'opacity-0');
+      }, 3000);
+    }
+
+    /**
+     * Fetch vehicle position from server
+     * 仅在连接时调用一次，获取初始车辆位置并定位地图
+     * 注意：此函数不应在轮询期间调用，避免与 updateVehiclePosition() 冲突
+     */
+    async function fetchVehiclePosition() {
+      // 如果已经在轮询中，不执行此函数（避免冲突）
+      if (positionUpdateInterval) {
+        addDebugLog('位置更新已在轮询中，跳过 fetchVehiclePosition', 'info');
+        return false;
+      }
+      
+      try {
+        const response = await fetch(`/tiandituapi/api/vehicle/position`, {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+          }
+        });
+
+        const result = await response.json();
+
+        if (response.ok && result.success && result.data) {
+          const data = result.data;
+          
+          // 验证数据有效性
+          if (data.latitude === null || data.longitude === null || 
+              isNaN(data.latitude) || isNaN(data.longitude) ||
+              data.latitude === undefined || data.longitude === undefined) {
+            addDebugLog(`车辆位置数据无效: lat=${data.latitude}, lon=${data.longitude}`, 'warning');
+            return false;
+          }
+          
+          vehiclePosition = {
+            lat: data.latitude,
+            lon: data.longitude,
+            alt: data.altitude,
+            status: data.status
+          };
+          
+          // 更新地图上的车辆标记
+          updateVehicleMarker(vehiclePosition.lat, vehiclePosition.lon, vehiclePosition.status);
+          
+          // 更新车辆位置信息面板
+          updateVehicleInfo(vehiclePosition);
+          
+          // 将地图中心移动到车辆位置（仅在首次获取位置时执行一次）
+          if (map && !hasInitializedVehiclePosition && 
+              vehiclePosition.lat !== null && vehiclePosition.lon !== null &&
+              !isNaN(vehiclePosition.lat) && !isNaN(vehiclePosition.lon)) {
+            map.setView([vehiclePosition.lat, vehiclePosition.lon], DEFAULT_ZOOM, {
+              animate: true,
+              duration: 1.0
+            });
+            hasInitializedVehiclePosition = true;  // 标记已初始化，避免重复定位
+            addDebugLog(`地图已定位到车辆位置: (${data.latitude.toFixed(6)}, ${data.longitude.toFixed(6)})`, 'info');
+          }
+          
+          addDebugLog(`车辆位置: (${data.latitude.toFixed(6)}, ${data.longitude.toFixed(6)})`, 'info');
+          return true;
+        } else {
+          const errorMsg = result.error || '车辆位置数据不可用';
+          addDebugLog(`获取车辆位置失败: ${errorMsg}`, 'warning');
+          updateVehicleInfo(null, errorMsg);
+          return false;
+        }
+      } catch (error) {
+        addDebugLog(`获取车辆位置失败: ${error.message}`, 'error');
+        updateVehicleInfo(null, '网络错误');
+        return false;
+      }
+    }
+
+    /**
+     * Update vehicle marker on map
+     * 更新或创建车辆位置标记
+     * 性能优化：仅在状态变化时更新图标，避免不必要的DOM操作
+     */
+    function updateVehicleMarker(lat, lon, status) {
+      if (!map) return;
+      
+      // 验证坐标有效性，避免无效数据导致标记跳变
+      if (lat === null || lon === null || isNaN(lat) || isNaN(lon) ||
+          lat === undefined || lon === undefined) {
+        console.warn('updateVehicleMarker: 无效的坐标数据', { lat, lon, status });
+        return;  // 不更新标记，保持当前位置
+      }
+
+      // 根据状态选择颜色
+      let markerColor = '#10B981'; // 绿色 - 正常（数据可用且未过期）
+      if (status === 'stale') {
+        markerColor = '#F59E0B'; // 黄色 - 数据过期（超过5秒未更新）
+      } else if (status === 'unavailable') {
+        markerColor = '#6B7280'; // 灰色 - 不可用（从未收到数据或网络错误）
+      }
+
+      // 创建或更新车辆标记
+      if (!vehicleMarker) {
+        // 创建新的标记
+        const vehicleIcon = L.divIcon({
+          className: 'vehicle-marker',
+          html: `<div style="width: 24px; height: 24px; border-radius: 50%; background: ${markerColor}; border: 3px solid white; box-shadow: 0 0 10px rgba(6, 182, 212, 0.8);"></div>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+          popupAnchor: [0, -12]
+        });
+
+        vehicleMarker = L.marker([lat, lon], { icon: vehicleIcon }).addTo(map);
+        vehicleMarker.bindPopup(`
+          <div class="bg-dark/90 text-white p-2 rounded-md border border-accent/30 shadow-neon-sm">
+            <b class="text-accent">车辆位置</b><br>
+            纬度: ${lat.toFixed(6)}<br>
+            经度: ${lon.toFixed(6)}<br>
+            状态: ${status === 'available' ? '正常' : status === 'stale' ? '数据过期' : '不可用'}
+          </div>
+        `);
+      } else {
+        // 更新现有标记位置
+        // 直接更新位置，不再做阈值检查（阈值检查已在 updateVehiclePosition 中完成）
+        // 这样可以确保所有通过阈值检查的位置变化都能更新到地图上
+        vehicleMarker.setLatLng([lat, lon]);
+        
+        // 更新 Popup 内容
+        vehicleMarker.setPopupContent(`
+          <div class="bg-dark/90 text-white p-2 rounded-md border border-accent/30 shadow-neon-sm">
+            <b class="text-accent">车辆位置</b><br>
+            纬度: ${lat.toFixed(6)}<br>
+            经度: ${lon.toFixed(6)}<br>
+            状态: ${status === 'available' ? '正常' : status === 'stale' ? '数据过期' : '不可用'}
+          </div>
+        `);
+        
+        // 更新图标颜色（如果状态发生变化）
+        // 比较新旧状态，避免不必要的图标更新，提升性能
+        if (vehiclePosition && status !== vehiclePosition.status) {
+          const vehicleIcon = L.divIcon({
+            className: 'vehicle-marker',
+            html: `<div style="width: 24px; height: 24px; border-radius: 50%; background: ${markerColor}; border: 3px solid white; box-shadow: 0 0 10px rgba(6, 182, 212, 0.8);"></div>`,
+            iconSize: [24, 24],
+            iconAnchor: [12, 12],
+            popupAnchor: [0, -12]
+          });
+          vehicleMarker.setIcon(vehicleIcon);
+        }
+      }
+    }
+
+    /**
+     * Update vehicle info panel
+     */
+    function updateVehicleInfo(position, errorMsg = null) {
+      const infoDiv = document.getElementById('vehicle-info');
+      
+      if (errorMsg) {
+        infoDiv.innerHTML = `<p class="text-gray-400">${errorMsg}</p>`;
+        return;
+      }
+      
+      if (!position) {
+        infoDiv.innerHTML = '<p class="text-gray-400">等待连接...</p>';
+        return;
+      }
+
+      const statusText = position.status === 'available' ? '正常' : 
+                        position.status === 'stale' ? '数据过期' : '不可用';
+      const statusColor = position.status === 'available' ? 'text-success' : 
+                         position.status === 'stale' ? 'text-warning' : 'text-gray-400';
+
+      infoDiv.innerHTML = `
+        <div class="space-y-2">
+          <div class="flex justify-between">
+            <span class="text-gray-400">纬度:</span>
+            <span class="text-accent font-medium">${position.lat.toFixed(6)}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-400">经度:</span>
+            <span class="text-accent font-medium">${position.lon.toFixed(6)}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-400">高度:</span>
+            <span class="text-accent font-medium">${(position.alt || 0).toFixed(2)} m</span>
+          </div>
+          <div class="flex justify-between items-center pt-2 border-t border-gray-700/50">
+            <span class="text-gray-400">状态:</span>
+            <span class="${statusColor} font-medium">${statusText}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * Start position update polling
+     * 启动车辆位置实时更新轮询
+     * 性能优化：如果已有定时器在运行，先停止再启动，避免重复轮询
+     */
+    function startPositionUpdate() {
+      // 如果已经在运行，直接返回（避免重复启动导致多个定时器）
+      if (positionUpdateInterval) {
+        console.log('位置更新已在运行，跳过重复启动');
+        return;
+      }
+      
+      isNavigating = true;
+      addDebugLog('开始车辆位置实时更新（1秒间隔）', 'info');
+      console.log('启动位置更新轮询，间隔:', POSITION_UPDATE_INTERVAL, 'ms');
+      
+      // 不立即执行，等待第一个间隔，避免与 fetchVehiclePosition() 冲突
+      // 如果立即执行，可能会在连接时获取的位置和轮询获取的位置之间跳变
+      // 设置定时器，1秒间隔轮询
+      positionUpdateInterval = setInterval(() => {
+        updateVehiclePosition();
+      }, POSITION_UPDATE_INTERVAL);
+      
+      // 延迟一小段时间后执行第一次更新，确保 fetchVehiclePosition() 已完成
+      setTimeout(() => {
+        if (positionUpdateInterval) {
+          updateVehiclePosition();
+        }
+      }, 500);  // 延迟500ms，确保连接时的 fetchVehiclePosition() 已完成
+    }
+
+    /**
+     * Stop position update polling
+     * 停止车辆位置实时更新轮询
+     * 清理定时器资源，避免内存泄漏
+     */
+    function stopPositionUpdate() {
+      if (positionUpdateInterval) {
+        clearInterval(positionUpdateInterval);
+        positionUpdateInterval = null;
+        isNavigating = false;
+        addDebugLog('已停止车辆位置更新', 'info');
+      }
+    }
+
+    /**
+     * Update vehicle position (called by polling)
+     * 轮询更新车辆位置，1秒间隔
+     * 性能优化：静默更新，避免日志过多；错误时不中断轮询
+     */
+    async function updateVehiclePosition() {
+      // 检查连接状态，如果已断开则停止轮询
+      if (!isConnected) {
+        stopPositionUpdate();
+        return;
+      }
+
+      try {
+        const response = await fetch(`/tiandituapi/api/vehicle/position`, {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+          }
+        });
+
+        const result = await response.json();
+
+        if (response.ok && result.success && result.data) {
+          const data = result.data;
+          
+          // 验证数据有效性，避免无效数据导致标记跳变
+          if (data.latitude === null || data.longitude === null || 
+              isNaN(data.latitude) || isNaN(data.longitude) ||
+              data.latitude === undefined || data.longitude === undefined) {
+            // 数据无效，不更新标记位置，保持当前位置
+            if (vehiclePosition) {
+              vehiclePosition.status = 'unavailable';
+              updateVehicleInfo(vehiclePosition);
+            }
+            return;  // 静默返回，不更新标记
+          }
+          
+          // 检查位置是否真正变化，避免重复更新相同位置导致跳变
+          const oldLat = vehiclePosition?.lat;
+          const oldLon = vehiclePosition?.lon;
+          const oldStatus = vehiclePosition?.status;
+          
+          // 计算位置变化距离（米）
+          let positionChanged = true;
+          if (oldLat !== null && oldLat !== undefined && oldLon !== null && oldLon !== undefined &&
+              !isNaN(oldLat) && !isNaN(oldLon)) {
+            const latDiff = Math.abs(oldLat - data.latitude);
+            const lonDiff = Math.abs(oldLon - data.longitude);
+            // 降低阈值，确保小幅度移动也能更新（约0.1米）
+            const POSITION_CHANGE_THRESHOLD = 0.000001; // 约0.1米
+            positionChanged = (latDiff > POSITION_CHANGE_THRESHOLD || lonDiff > POSITION_CHANGE_THRESHOLD);
+            
+            // 调试日志：记录位置变化情况（每10次更新记录一次，避免日志过多）
+            if (Math.random() < 0.1) { // 10%概率记录
+              const distance = Math.sqrt(latDiff * latDiff + lonDiff * lonDiff) * 111000; // 转换为米
+              console.log(`位置更新: 变化距离=${distance.toFixed(2)}m, 是否更新=${positionChanged}`);
+            }
+          }
+          
+          vehiclePosition = {
+            lat: data.latitude,
+            lon: data.longitude,
+            alt: data.altitude,
+            status: data.status
+          };
+          
+          // 更新车辆位置信息面板（始终更新，因为状态可能变化）
+          updateVehicleInfo(vehiclePosition);
+          
+          // 只有当位置真正变化或状态变化时才更新标记，避免重复更新导致跳变
+          if (positionChanged || oldStatus !== data.status) {
+            // 更新地图上的车辆标记（传入新状态，函数内部会比较新旧状态）
+            updateVehicleMarker(vehiclePosition.lat, vehiclePosition.lon, vehiclePosition.status);
+            
+            // 如果正在导航，记录轨迹
+            if (isNavigating || isPathNavigating) {
+              updateVehicleTrack(vehiclePosition.lat, vehiclePosition.lon);
+            }
+          }
+          
+          // 导航时平滑移动地图中心到车辆位置（可选：仅在车辆移动较大距离时）
+          if (map && isNavigating && vehiclePosition.lat !== null && vehiclePosition.lon !== null &&
+              !isNaN(vehiclePosition.lat) && !isNaN(vehiclePosition.lon)) {
+            const currentCenter = map.getCenter();
+            const distance = map.distance(currentCenter, [vehiclePosition.lat, vehiclePosition.lon]);
+            // 如果车辆距离地图中心超过100米，则平滑移动地图中心
+            if (distance > 100) {
+              map.panTo([vehiclePosition.lat, vehiclePosition.lon], {
+                animate: true,
+                duration: 0.5
+              });
+            }
+          }
+          
+          // 调试日志：每10次更新记录一次位置信息（避免日志过多）
+          if (Math.random() < 0.1) { // 10%概率记录
+            console.log(`位置更新成功: (${data.latitude.toFixed(6)}, ${data.longitude.toFixed(6)}), 状态: ${data.status}`);
+          }
+        } else {
+          // API 返回错误：数据不可用或服务器错误
+          // 不中断轮询，继续尝试获取数据
+          const errorMsg = result.error || '车辆位置数据不可用';
+          
+          // 调试日志：记录API错误（每10次记录一次）
+          if (Math.random() < 0.1) {
+            console.warn(`位置更新API错误: ${errorMsg}`, result);
+          }
+          
+          if (vehiclePosition) {
+            // 如果之前有数据，标记为不可用（保持显示但更新状态）
+            vehiclePosition.status = 'unavailable';
+            updateVehicleInfo(vehiclePosition);
+            updateVehicleMarker(vehiclePosition.lat, vehiclePosition.lon, 'unavailable');
+          } else {
+            // 如果从未获取到数据，显示错误信息
+            updateVehicleInfo(null, errorMsg);
+          }
+        }
+      } catch (error) {
+        // 网络错误：请求失败或超时
+        // 不中断轮询，继续尝试
+        
+        // 调试日志：记录网络错误（每10次记录一次）
+        if (Math.random() < 0.1) {
+          console.error(`位置更新网络错误: ${error.message}`, error);
+        }
+        
+        if (vehiclePosition) {
+          // 如果之前有数据，标记为不可用
+          vehiclePosition.status = 'unavailable';
+          updateVehicleInfo(vehiclePosition);
+          updateVehicleMarker(vehiclePosition.lat, vehiclePosition.lon, 'unavailable');
+        } else {
+          // 如果从未获取到数据，静默处理（避免日志过多）
+          updateVehicleInfo(null, '网络错误');
+        }
+      }
+    }
+  </script>
+</body>
+</html>
